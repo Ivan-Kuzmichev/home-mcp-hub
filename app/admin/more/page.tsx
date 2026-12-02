@@ -10,7 +10,7 @@ import { requireAdmin } from '@/lib/session'
 import { t, tr } from '@/lib/i18n'
 
 // Phone-only «Ещё» tab: sections that do not fit into the bottom bar.
-const MORE_ITEMS = ['/admin/scripts', '/admin/activity', '/admin/diagnostics', '/admin/settings']
+const MORE_ITEMS = ['/admin/mcp-proxy', '/admin/scripts', '/admin/activity', '/admin/diagnostics', '/admin/settings']
 
 export const dynamic = 'force-dynamic'
 

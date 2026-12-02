@@ -1,6 +1,6 @@
 import { getLang, t, tr } from '../i18n'
 import { localizeSchema } from '../i18n/schema'
-import type { McpServer } from '@modelcontextprotocol/server'
+import { fromJsonSchema, type McpServer } from '@modelcontextprotocol/server'
 import { createMcpHandler } from 'mcp-handler'
 import { z } from 'zod'
 import { activeConfig, connectorStates, enabledTools } from '../connectors/active'
@@ -19,6 +19,8 @@ import { MCP_SCOPE } from '../auth'
 import { LOGO_DATA_URI, LOGO_PNG_DATA_URI } from '../brand'
 import { getCustomInstructions } from '../settings'
 import { HUB_VERSION } from '../version'
+import { callProxyTool, proxyObjectValidator, proxyToolName, ProxyError } from '../mcp-proxy/client'
+import { listProxySources, proxySource } from '../mcp-proxy/store'
 
 /** OpenAI hosts reliably use only the start of the server instructions. */
 export const INSTRUCTIONS_HEAD = 512
@@ -196,6 +198,48 @@ function initializeServer(server: McpServer): void {
     }
   }
   registerCustomTools(server, registered)
+  registerProxyTools(server, registered)
+}
+
+/** Remote schemas are advertised as data, not executed or compiled by the hub.
+ * The upstream server validates its own arguments. Locally require an object.
+ */
+function registerProxyTools(server: McpServer, registered: Set<string>): void {
+  for (const source of listProxySources()) {
+    if (!source.enabled) continue
+    for (const tool of source.tools.filter((tool) => source.allowed.includes(tool.name))) {
+      const name = proxyToolName(source.alias, tool.name)
+      if (registered.has(name)) continue
+      registered.add(name)
+      const inputSchema = fromJsonSchema<Record<string, unknown>>(tool.inputSchema, proxyObjectValidator)
+      server.registerTool(name, {
+        title: name,
+        description: tool.description,
+        inputSchema,
+        annotations: {
+          readOnlyHint: tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true,
+          destructiveHint: tool.annotations?.destructiveHint === true || (tool.annotations?.destructiveHint !== false && tool.annotations?.readOnlyHint !== true),
+          openWorldHint: true,
+        },
+        _meta: AUTH_META,
+      }, async (args) => {
+        const started = Date.now()
+        let ok = false
+        try {
+          const current = proxySource(source.alias)
+          if (!current || current.revision !== source.revision) return text(t`This MCP tool is not enabled.`, true)
+          const result = await callProxyTool(current, tool.name, args)
+          ok = !result.isError
+          return result
+        } catch (error) {
+          return text(error instanceof ProxyError ? error.message : t`MCP server did not respond. Check its URL, token and network settings.`, true)
+        } finally {
+          const ctx = mcpContext.getStore()
+          logToolCall({ tool: name, connectorId: 'mcp-proxy', args: undefined, ok, durationMs: Date.now() - started, clientId: ctx?.clientId, ip: ctx?.ip })
+        }
+      })
+    }
+  }
 }
 
 /** Approved, switched-on MCP tools from the Scripts screen — only while that connector is on. */

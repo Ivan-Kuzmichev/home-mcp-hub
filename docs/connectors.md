@@ -232,3 +232,24 @@ The **MCP tools** block on the **Scripts** screen. The assistant creates them wi
 a `my_*` name, a description, parameters (string, number, yes/no, a choice from a list), and code with `args` and `return`. The assistant calls
 an approved tool by itself like any other, in a new chat. In the current chat you can test it with `cron_run` and `args`.
 Secrets, network, `hub.tool`, **No approval** and the limits are shared with scripts; a call has its own time limit (25 s by default).
+
+## MCP Proxy
+
+In **MCP Proxy**, add a Streamable HTTP server with a label, a unique prefix and its direct URL.
+Select **No authentication** or **Bearer**. Leave the token field blank when editing to keep the
+current token on the same endpoint, or select **No authentication** to remove it. Tokens are encrypted
+with `HUB_MASTER_KEY` and never returned to the browser. Bearer requires HTTPS and redirects are
+not followed. Private networks are opt-in per server; plain HTTP is available only on private
+addresses without a token. Loopback and link-local addresses are not supported.
+
+Save, then choose **Check connection and discover tools**. Approve only the tools you trust and
+save the selection. Approved tools (for example `memory__search`) use the same Hub URL and OAuth
+connection as built-in tools. All Hub clients share the selected tools and upstream token, so
+use a least-privilege token. If the client caches its tool list, refresh it or open a new chat.
+Tool names and schemas are reported as data; read-only labels are hints from the upstream.
+The journal records the tool name, status and duration, not its arguments or response.
+
+A changed address, network policy or credential clears approval. Changed upstream tools must
+be discovered and approved again. Unavailable servers do not block built-in tools. This first
+version proxies tools only; upstream OAuth, legacy HTTP+SSE, stdio, resources and prompts are
+not included. Discovery is limited to 128 tools per server and 16 servers per hub.

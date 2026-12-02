@@ -30,6 +30,7 @@ sorts your documents, publishes HTML prototypes and runs your scripts.
 
 ## Features
 
+- **MCP Proxy:** connect external Streamable HTTP servers by URL (with an optional Bearer token) and publish only selected tools through the existing Hub connection. [Setup](docs/connectors.md#mcp-proxy)
 - **English or Russian:** the admin panel, the service pages and everything the assistant reads (tool descriptions and replies) follow the language in **Settings**. English by default.
 - **Connectors:** Jackett, qBittorrent, Transmission, TorrServe, Paperless-ngx, Papra, folders on disk (read, edit and move, by access level), the camofox browser and mitmproxy traffic capture. Set them up in the admin panel and turn off the tools you don't need.
 - **camofox:** the assistant opens sites in the [camofox](https://github.com/jo-inc/camofox-browser) stealth browser from your home IP.
