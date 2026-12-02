@@ -54,6 +54,8 @@ optional `instructions`), plus one line in `lib/connectors/registry.ts`. The adm
 
 ## Releases
 
+For a routine patch, bump only the patch number in a PR (for example `0.19.0` → `0.19.1`). After the merge to `main`, CI runs the checks, publishes the versioned images, then tags the exact built commit and opens the GitHub Release. An unchanged version or a minor/major bump does not trigger an automatic release. Do not separately push a tag for the same automatic patch.
+
 `pnpm release` (or `pnpm release minor` / `major`) bumps the version in `package.json`, makes a commit, creates the tag `vX.Y.Z` and pushes.
 CI builds the image, publishes `:X.Y.Z` and `:X.Y` next to `:latest`, and creates a GitHub Release with the list of commits since the previous tag.
 
