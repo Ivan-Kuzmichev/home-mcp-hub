@@ -1,6 +1,8 @@
+import { base32 } from '@better-auth/utils/base32'
+import { createOTP } from '@better-auth/utils/otp'
 import { eq } from 'drizzle-orm'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { mockFetch, setupTempDb } from './helpers'
 
 const cleanup = await setupTempDb()
@@ -10,7 +12,7 @@ const { savePrefix } = await import('@/lib/prefix')
 savePrefix('memberTestPrefix998')
 const { getAuth, hubUrls } = await import('@/lib/auth')
 const { getDb } = await import('@/lib/db')
-const { user, hubMember, oauthClient } = await import('@/lib/db/schema')
+const { user, hubMember, oauthClient, twoFactor } = await import('@/lib/db/schema')
 const { hasAdminSession } = await import('@/lib/session')
 const { connectorGrant, memberToolGroups, proxyGrant } = await import('@/lib/members/permissions')
 const members = await import('@/lib/members/store')
@@ -85,6 +87,52 @@ describe('shared Home Hub accounts', () => {
     expect(members.principalFor(id)).toMatchObject({ kind: 'member', tools: [] })
     expect(await hasAdminSession(new Headers({ cookie: memberCookie }))).toBe(false)
     expect(await hasAdminSession(new Headers({ cookie: ownerCookie }))).toBe(true)
+  })
+
+  it('provisions an account only after confirming the authenticator and requires it at login', async () => {
+    const { startMemberProvision, finishMemberProvision } = await import('@/lib/members/provision')
+    const email = 'provisioned@example.test'
+    const { draft, uri } = startMemberProvision(owner.id, email)
+    const secret = new URL(uri).searchParams.get('secret')!
+    const otp = createOTP(base32.decode(secret))
+    const code = await otp.totp()
+    const input = { ownerId: owner.id, draft, name: 'Provisioned', password, code }
+    expect(await finishMemberProvision({ ...input, ownerId: 'other' })).toEqual({ status: 'invalid' })
+    expect(await finishMemberProvision({ ...input, draft: draft.replace(/^v1:/, 'bad:') })).toEqual({ status: 'invalid' })
+    const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000)
+    try { expect(await finishMemberProvision(input)).toEqual({ status: 'invalid' }) } finally { time.mockRestore() }
+    expect(await finishMemberProvision({ ...input, code: 'not an OTP' })).toEqual({ status: 'code' })
+    expect(members.listMembers().some((m) => m.email === email)).toBe(false)
+    const created = await finishMemberProvision({ ...input, code: await otp.totp() })
+    expect(created.status).toBe('created')
+    if (created.status !== 'created') throw new Error('member was not created')
+    expect(created.backupCodes).toHaveLength(10)
+    const row = members.listMembers().find((m) => m.email === email)!
+    expect(members.principalFor(row.userId)).toMatchObject({ kind: 'member', tools: [] })
+    const factor = db.select().from(twoFactor).where(eq(twoFactor.userId, row.userId!)).get()!
+    expect(factor.verified).toBe(true)
+    expect(factor.secret).not.toContain(secret)
+    expect(factor.backupCodes).not.toContain(created.backupCodes[0])
+    expect(await finishMemberProvision({ ...input, code: await otp.totp() })).toEqual({ status: 'exists' })
+
+    const login = async () => {
+      const response = await getAuth().api.signInEmail({ body: { email, password }, asResponse: true })
+      expect(await response.json()).toMatchObject({ twoFactorRedirect: true })
+      const headers = new Headers({ cookie: cookie(response) })
+      expect(await getAuth().api.getSession({ headers })).toBeNull()
+      return headers
+    }
+    const verified = await getAuth().api.verifyTOTP({ body: { code: await otp.totp() }, headers: await login(), asResponse: true })
+    expect(verified.ok).toBe(true)
+    const headers = new Headers({ cookie: cookie(verified) })
+    expect(await getAuth().api.getSession({ headers })).toMatchObject({ user: { id: row.userId } })
+    expect(await hasAdminSession(headers)).toBe(false)
+    const backupCode = created.backupCodes[0]!
+    const backup = await getAuth().api.verifyBackupCode({ body: { code: backupCode }, headers: await login(), asResponse: true })
+    expect(backup.ok).toBe(true)
+    expect(await getAuth().api.getSession({ headers: new Headers({ cookie: cookie(backup) }) })).toMatchObject({ user: { id: row.userId } })
+    const reused = await getAuth().api.verifyBackupCode({ body: { code: backupCode }, headers: await login(), asResponse: true })
+    expect(reused.ok).toBe(false)
   })
 
   it('enforces expiry and revokes an unclaimed invitation', () => {

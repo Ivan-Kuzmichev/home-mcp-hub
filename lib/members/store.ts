@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { getDb } from '../db'
-import { account, hubMember, oauthAccessToken, oauthConsent, oauthRefreshToken, session, user } from '../db/schema'
+import { account, hubMember, oauthAccessToken, oauthConsent, oauthRefreshToken, session, twoFactor, user } from '../db/schema'
 
 export type Principal = { kind: 'owner'; userId: string } | { kind: 'member'; userId: string; tools: string[]; instructions: string }
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
@@ -42,6 +42,20 @@ export function createMember(name: string, email: string): string | null {
     if (tx.select({ id: user.id }).from(user).where(eq(user.email, email)).get()) return null
     const result = tx.insert(hubMember).values({ id: randomUUID(), name, email, ...invite }).onConflictDoNothing().run()
     return result.changes ? token : null
+  }, { behavior: 'immediate' })
+}
+
+/** Keep the credentials, required second factor and restricted identity in one transaction. */
+export function provisionMember(name: string, email: string, password: string, secret: string, backupCodes: string): boolean {
+  return getDb().transaction((tx) => {
+    if (tx.select({ id: user.id }).from(user).where(eq(user.email, email)).get()
+      || tx.select({ id: hubMember.id }).from(hubMember).where(eq(hubMember.email, email)).get()) return false
+    const id = randomUUID()
+    tx.insert(user).values({ id, name, email, twoFactorEnabled: true }).run()
+    tx.insert(account).values({ id: randomUUID(), accountId: id, userId: id, providerId: 'credential', password }).run()
+    tx.insert(twoFactor).values({ id: randomUUID(), userId: id, secret, backupCodes, verified: true }).run()
+    tx.insert(hubMember).values({ id: randomUUID(), userId: id, name, email }).run()
+    return true
   }, { behavior: 'immediate' })
 }
 

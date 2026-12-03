@@ -15,6 +15,7 @@ export async function setDcrAction(formData: FormData): Promise<void> {
   await requireAdmin()
   setDcrAllowed(formData.get('allow') === '1')
   revalidatePath('/admin/access')
+  revalidatePath('/admin/users')
 }
 
 export async function revokeClientAction(formData: FormData): Promise<void> {

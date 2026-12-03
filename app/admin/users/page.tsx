@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { DcrToggle } from '@/components/access/dcr-toggle'
+import { ProvisionForm } from '@/components/members/provision-form'
 import { PageHeader } from '@/components/admin/page-header'
 import { CopyValue, MemberForm, MemberToolPicker, RevokeMember } from '@/components/members/forms'
 import { buttonVariants } from '@/components/ui/button'
@@ -10,6 +12,7 @@ import { memberToolGroups } from '@/lib/members/permissions'
 import { listMembers } from '@/lib/members/store'
 import { href } from '@/lib/prefix'
 import { requireAdmin } from '@/lib/session'
+import { isDcrAllowed } from '@/lib/settings'
 import { createMemberAction, disableMemberAction, renewInviteAction, savePermissionsAction } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -27,6 +30,10 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       <PageHeader title={t`Users`} subtitle={t`Invite people to selected shared tools without giving them admin access.`} />
       <Link className={buttonVariants({ variant: 'primary' })} href={href(`${PAGE}?add=1`)}>{t`Add user`}</Link>
     </div>
+    <Card className="gap-2 p-4">
+      <DcrToggle allowed={isDcrAllowed()} />
+      <p className="text-sm text-subtle">{t`This global switch is shared with MCP access. It does not change user permissions.`}</p>
+    </Card>
     <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(190px,255px)_minmax(0,1fr)]">
       <Card className="gap-2 p-4">
         <h2 className="font-semibold">{t`Users`}</h2>
@@ -38,10 +45,16 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       </Card>
       {add ? <Card className="gap-4 p-4 md:p-5">
         <h2>{t`Add user`}</h2>
-        <MemberForm action={createMemberAction} submit={t`Create invitation`}>
-          <label className="grid gap-1.5">{t`Display name`}<Input name="name" required maxLength={64} /></label>
-          <label className="grid gap-1.5">{t`Email`}<Input name="email" type="email" required maxLength={254} /></label>
-        </MemberForm>
+        <ProvisionForm />
+        <details className="rounded-md border p-3">
+          <summary className="cursor-pointer">{t`Send an invitation instead`}</summary>
+          <div className="mt-3">
+            <MemberForm action={createMemberAction} submit={t`Create invitation`}>
+              <label className="grid gap-1.5">{t`Display name`}<Input name="name" required maxLength={64} /></label>
+              <label className="grid gap-1.5">{t`Email`}<Input name="email" type="email" required maxLength={254} /></label>
+            </MemberForm>
+          </div>
+        </details>
       </Card> : <Card key={selected.id} className="gap-4 p-4 md:p-5">
         <h2 className="break-all text-lg font-semibold">{selected.name}</h2>
         <p className="break-all text-sm text-subtle">{selected.email}</p>
@@ -49,7 +62,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <div className="grid gap-2">
             <h3>{t`MCP connection`}</h3>
             <CopyValue value={hubUrls().resource} label={t`Copy MCP URL`} />
-            <p className="text-sm text-subtle">{t`Use OAuth and the invited user’s own account. Allow client registration on the MCP access screen before connecting.`}</p>
+            <p className="text-sm text-subtle">{t`Use OAuth and this user’s account. Turn on client registration above when adding a new MCP connection.`}</p>
             {!selected.userId && <MemberForm action={renewInviteAction} submit={t`Generate a new invitation`}><input type="hidden" name="id" value={selected.id} /></MemberForm>}
           </div>
           <div className="grid gap-2 border-t pt-4">
