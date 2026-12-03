@@ -15,6 +15,7 @@
 | Files | `files_list`, `files_read`, `files_search`, `files_write`, `files_edit`, `files_mkdir`, `files_move`, `files_copy`, `files_delete`, `files_link` | ⚠️ automated tests only |
 | Scripts (built-in) | `cron_create`, `cron_update`, `tool_create`, `tool_update`, `cron_enable`, `cron_run`, `cron_logs`, `cron_list`, `cron_get`, `cron_delete`, `script_secrets`, your own `my_*` | ✅ |
 | Prototypes (built-in) | `prototype_publish`, `prototype_append`, `prototype_update`, `prototype_list`, `prototype_data`, `prototype_delete` | ✅ |
+| Cloudflare | `cloudflare_dns_zones`, `cloudflare_dns_list`, `cloudflare_dns_create`, `cloudflare_dns_edit`, `cloudflare_dns_delete` | ⚠️ automated tests only |
 | Hub | `hub_status`, `hub_guide` (with a custom initialize) | ✅ |
 
 Connectors are turned on and configured in the admin panel under **Connectors**. The assistant doesn't see the tools of a disabled connector,
@@ -62,6 +63,14 @@ PDF pages are rebuilt as images (200 DPI, up to 30 pages, files up to 50 MB), be
 
 Requires Papra 26.5 or newer. Create the API key in your Papra account with `documents:read`, `documents:update`, `tags:read` and `tags:create`. `papra_rotate` also needs `documents:create` and `documents:delete`.
 Add `organizations:read` unless you set the organization ID: without an ID the connector uses the user's only organization and asks you to choose if there are several.
+
+## Cloudflare DNS
+
+1. In Cloudflare, [create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) scoped to just the zones to manage. Use **Zone → DNS → Read** for viewing, or **Zone → DNS → Edit** for changes. No account-wide permissions or global API key are needed.
+2. In **Connectors → Cloudflare**, enter the token and the existing zones, one `example.com | zone ID` per line. The zone ID is on the domain's Cloudflare **Overview** page. The token is stored encrypted and isn't sent to MCP clients. **Test** verifies DNS read access, not write permission.
+3. Enable **Allow DNS changes** if needed, and optionally **Allow DNS deletion**. Both are off by default. For example, ask to create a DNS-only CNAME `app.example.com` pointing to the hostname given by the site provider.
+
+The connector lists DNS records and can create, edit or delete individual A, AAAA, CNAME and TXT records on subdomains only. Writes require `confirm: true` after user approval. Edits and deletions check the record's `modified_on` from the last read before sending a write; this check isn't atomic with Cloudflare's write API. No apex changes, wildcard changes, zone creation, or domain registration. The connector uses the hub's existing MCP authorization: write tools enabled here are available to connected clients with hub access.
 
 ## Files
 

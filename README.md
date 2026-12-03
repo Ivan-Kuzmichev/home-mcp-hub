@@ -31,7 +31,7 @@ sorts your documents, publishes HTML prototypes and runs your scripts.
 ## Features
 
 - **English or Russian:** the admin panel, the service pages and everything the assistant reads (tool descriptions and replies) follow the language in **Settings**. English by default.
-- **Connectors:** Jackett, qBittorrent, Transmission, TorrServe, Paperless-ngx, Papra, folders on disk (read, edit and move, by access level), the camofox browser and mitmproxy traffic capture. Set them up in the admin panel and turn off the tools you don't need.
+- **Connectors:** Jackett, qBittorrent, Transmission, TorrServe, Paperless-ngx, Papra, folders on disk (read, edit and move, by access level), the camofox browser, mitmproxy traffic capture and Cloudflare DNS. Set them up in the admin panel and turn off the tools you don't need.
 - **camofox:** the assistant opens sites in the [camofox](https://github.com/jo-inc/camofox-browser) stealth browser from your home IP.
   It reads pages and links and takes screenshots. Read-only by default; clicks, typing and navigation are behind a switch.
   For example: "open news.ycombinator.com and sum up the top five headlines".
