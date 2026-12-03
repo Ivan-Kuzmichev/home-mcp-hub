@@ -8,3 +8,6 @@ onlyBuiltDependencies:
 # Next pins an old postcss for its build-time CSS pipeline; force the patched one.
 overrides:
   postcss: ^8.5.32
+
+  # Keep the 7.x transitive copies on the patched line (GHSA-ghv9-86vm-4v8m).
+  cross-spawn@^7: 7.1.2
