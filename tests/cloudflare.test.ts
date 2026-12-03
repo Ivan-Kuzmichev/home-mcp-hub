@@ -80,6 +80,17 @@ describe('Cloudflare DNS connector', () => {
     expect(fetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: row.name, type: row.type, content: row.content, ttl: 1, proxied: false }) }))
   })
 
+  it('keeps a DNS verification TXT value intact and omits the proxy flag', async () => {
+    const verification = '"site-verification=AbC+123/XYZ="'
+    const txt = { ...row, name: '_verify.app.example.com', type: 'TXT', content: verification }
+    const fetch = stubFetch().mockResolvedValueOnce(response(txt))
+    const result = await call('create', { ...create, name: txt.name, type: txt.type, content: verification })
+    expect(JSON.parse(result as string).content).toBe(verification)
+    expect(fetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ name: txt.name, type: 'TXT', content: verification, ttl: 1 }),
+    }))
+  })
+
   it('patches only the submitted fields of a current record and refuses stale records', async () => {
     const fetch = stubFetch().mockResolvedValueOnce(response(row)).mockResolvedValueOnce(response({ ...row, content: update.content })).mockResolvedValueOnce(response(row))
     await call('edit', update)
