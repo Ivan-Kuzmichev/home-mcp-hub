@@ -1,6 +1,7 @@
 import { registerCatalog } from '../../i18n/core'
 
 registerCatalog({
+  Cloudflare: "Cloudflare",
   'Cloudflare API token': 'API-токен Cloudflare',
   'Use a token scoped to the zones below. Grant DNS Read for viewing or DNS Write for changes.': 'Ограничьте токен указанными зонами. Для просмотра нужен DNS Read, для изменений — DNS Write.',
   'Enter one to ten unique Cloudflare zones as domain | zone ID.': 'Укажите от одной до десяти зон в формате «домен | ID зоны», без повторов.',
