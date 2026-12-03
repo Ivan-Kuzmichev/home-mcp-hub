@@ -8,8 +8,16 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions: { contents: read }
+    outputs:
+      release_tag: ${{ steps.patch.outputs.tag }}
+      release_version: ${{ steps.patch.outputs.version }}
+      release_series: ${{ steps.patch.outputs.series }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
@@ -18,6 +26,35 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm test:addon
+      - run: node --test scripts/patch-release.test.mjs
+      - name: Plan automatic patch release
+        id: patch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "$BEFORE^{commit}"; then
+            echo "No previous commit available; skipping automatic release."
+            exit 0
+          fi
+          PREVIOUS=$(git show "$BEFORE:package.json" | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")
+          CURRENT=$(node -p "require('./package.json').version")
+          export PREVIOUS CURRENT
+          node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+          import { patchRelease } from './scripts/patch-release.mjs'
+
+          const release = patchRelease(process.env.PREVIOUS, process.env.CURRENT)
+          if (release) {
+            const ref = `refs/tags/${release.tag}`
+            const existing = execFileSync('git', ['tag', '--list', release.tag], { encoding: 'utf8' }).trim()
+            if (existing && execFileSync('git', ['rev-parse', `${ref}^{commit}`], { encoding: 'utf8' }).trim() !== process.env.GITHUB_SHA) {
+              throw new Error(`${release.tag} already belongs to a different commit`)
+            }
+            appendFileSync(process.env.GITHUB_OUTPUT, `tag=${release.tag}\nversion=${release.version}\nseries=${release.series}\n`)
+          }
+          JS
       - name: Tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -40,12 +77,14 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
-          # main → latest + sha-<commit>; tag v1.2.3 → 1.2.3, 1.2 and sha-<commit>
+          # main always has latest + sha; version aliases require a manual tag or an automatic patch plan.
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            ${{ needs.check.outputs.release_tag != '' && format('type=raw,value={0}', needs.check.outputs.release_version) || '' }}
+            ${{ needs.check.outputs.release_tag != '' && format('type=raw,value={0}', needs.check.outputs.release_series) || '' }}
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -60,25 +99,41 @@ jobs:
           cache-to: type=gha,mode=max
 
   release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    if: startsWith(github.ref, 'refs/tags/v') || needs.check.outputs.release_tag != ''
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
-      - name: GitHub Release with the commits since the previous tag
-        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag the built commit and publish the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.check.outputs.release_tag || github.ref_name }}
         run: |
-          prev=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
-          {
-            git log --no-merges --format='- %s' ${prev:+$prev..}"$GITHUB_REF_NAME" | grep -v '^- Release v' || true
-            echo
-            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}\`"
-            if [ -n "$prev" ]; then echo "Changes: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_REF_NAME"; fi
-          } > notes.md
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          # The versioned image was pushed in this run. A tag made with GITHUB_TOKEN
+          # does not start the tag-triggered workflow, so publish the release here.
+          ref="refs/tags/$RELEASE_TAG"
+          if git show-ref --verify --quiet "$ref"; then
+            test "$(git rev-parse "$ref^{commit}")" = "$GITHUB_SHA"
           else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+            created=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --jq .object.sha)
+            test "$created" = "$GITHUB_SHA"
+          fi
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)
+          range="$GITHUB_SHA"
+          if [ -n "$prev" ]; then range="$prev..$GITHUB_SHA"; fi
+          {
+            git log --no-merges --format='- %s' "$range" | grep -v '^- Release v' || true
+            echo
+            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY,,}:${RELEASE_TAG#v}\`"
+            if [ -n "$prev" ]; then echo "Changes: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$RELEASE_TAG"; fi
+          } > notes.md
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --notes-file notes.md
+          else
+            gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file notes.md --verify-tag
           fi
