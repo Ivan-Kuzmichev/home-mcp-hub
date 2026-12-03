@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import { eq } from 'drizzle-orm'
 import { Check } from 'lucide-react'
 import { headers } from 'next/headers'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { LogoMark } from '@/components/logo'
 import { ConsentActions, NotMeLink } from '@/components/oauth/consent-actions'
 import { PrefixProvider } from '@/components/prefix-provider'
@@ -12,6 +12,8 @@ import { getAuth } from '@/lib/auth'
 import { getDb } from '@/lib/db'
 import { oauthClient } from '@/lib/db/schema'
 import { env } from '@/lib/env'
+import { principalFor } from '@/lib/members/store'
+import { memberToolGroups } from '@/lib/members/permissions'
 import { prefixedIcons } from '@/lib/icons'
 import { shortId } from '@/lib/format'
 import { getPrefix, href } from '@/lib/prefix'
@@ -44,6 +46,10 @@ export default async function ConsentPage({ searchParams }: { searchParams: Sear
   // The signed query is still valid on the login page; come back here after 2FA.
   if (!session?.user.twoFactorEnabled) redirect(`${href('/login')}${query ? `?${query}` : ''}`)
 
+  const principal = principalFor(session.user.id)
+  if (!principal) notFound()
+  const capabilities = principal.kind === 'owner' ? CAPABILITIES.map(tr)
+    : memberToolGroups().flatMap((group) => group.tools.filter((tool) => principal.tools.includes(tool.key)).map((tool) => tool.title))
   const clientId = one(params.client_id)
   const redirectUri = one(params.redirect_uri)
   const client = clientId
@@ -82,7 +88,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Sear
                 </div>
 
                 <ul className="flex flex-col gap-2.5">
-                  {CAPABILITIES.map(tr).map((c) => (
+                  {capabilities.map((c) => (
                     <li key={c} className="flex items-center gap-2.5">
                       <span className="flex size-5 items-center justify-center rounded-full bg-ok/14 text-ok">
                         <Check size={12} strokeWidth={3} />

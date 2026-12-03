@@ -19,6 +19,8 @@ import { MCP_SCOPE } from '../auth'
 import { LOGO_DATA_URI, LOGO_PNG_DATA_URI } from '../brand'
 import { getCustomInstructions } from '../settings'
 import { HUB_VERSION } from '../version'
+import { allowsTool, connectorGrant, proxyGrant } from '../members/permissions'
+import { principalFor } from '../members/store'
 import { callProxyTool, proxyObjectValidator, proxyToolName, ProxyError } from '../mcp-proxy/client'
 import { listProxySources, proxySource } from '../mcp-proxy/store'
 
@@ -48,6 +50,8 @@ export function buildGuide(): string {
 
 /** Text sent in `initialize`: the admin's own when «Свой initialize» is on, the full guide otherwise. */
 export function buildInstructions(): string {
+  const principal = mcpContext.getStore()?.principal
+  if (principal?.kind === 'member') return [t`Use only the tools available to this Home Hub account.`, principal.instructions].filter(Boolean).join('\n')
   const custom = getCustomInstructions()
   return custom.enabled && custom.text.trim() ? custom.text.trim() : buildGuide()
 }
@@ -123,12 +127,21 @@ async function runLogged(name: string, connectorId: string, args: unknown, fn: (
   }
 }
 
+function canCallGrant(grant: string): boolean {
+  const principal = mcpContext.getStore()?.principal
+  if (principal?.kind !== 'member') return true
+  const current = principalFor(principal.userId)
+  return current?.kind === 'member' && allowsTool(current, grant)
+}
+
 function registerConnectorTool(server: McpServer, connectorId: string, tool: ErasedTool, config: unknown): void {
   server.registerTool(
     tool.name,
     { title: tr(tool.title), description: tr(tool.description), inputSchema: localizeSchema(tool.inputSchema), annotations: tool.annotations, _meta: AUTH_META },
     async (args: unknown) =>
-      runLogged(tool.name, connectorId, args, () => tool.run(args, { config, resolveResult: (id) => resolveResult(id, jackettAccess()) })),
+      canCallGrant(connectorGrant(connectorId, tool.name))
+        ? runLogged(tool.name, connectorId, args, () => tool.run(args, { config, resolveResult: (id) => resolveResult(id, jackettAccess()) }))
+        : text(t`This MCP tool is not enabled.`, true),
   )
 }
 
@@ -157,7 +170,10 @@ async function hubStatus(): Promise<string> {
 
 /** Called for every MCP request: tools reflect the current connector settings. */
 function initializeServer(server: McpServer): void {
-  server.registerTool(
+  const principal = mcpContext.getStore()?.principal
+  const restricted = principal?.kind === 'member'
+  // Diagnostics, global instructions and script execution are owner only.
+  if (!restricted) server.registerTool(
     'hub_status',
     {
       title: t`Hub status`,
@@ -170,7 +186,7 @@ function initializeServer(server: McpServer): void {
   )
 
   // Only with «Свой initialize»: then the full rules are no longer in the instructions.
-  if (getCustomInstructions().enabled) {
+  if (!restricted && getCustomInstructions().enabled) {
     server.registerTool(
       'hub_guide',
       {
@@ -187,8 +203,9 @@ function initializeServer(server: McpServer): void {
   // Tool names are global in MCP: a clash would make registerTool throw and break every call.
   const registered = new Set(['hub_status', 'hub_guide'])
   for (const state of connectorStates()) {
-    if (state.status !== 'active') continue
+    if (state.status !== 'active' || (restricted && state.connector.id === 'scripts')) continue
     for (const tool of enabledTools(state)) {
+      if (!allowsTool(principal, connectorGrant(state.connector.id, tool.name))) continue
       if (registered.has(tool.name)) {
         logger.warn({ tool: tool.name, connector: state.connector.id }, 'duplicate tool name skipped')
         continue
@@ -197,17 +214,25 @@ function initializeServer(server: McpServer): void {
       registerConnectorTool(server, state.connector.id, tool, state.config)
     }
   }
-  registerCustomTools(server, registered)
+  if (!restricted) registerCustomTools(server, registered)
   registerProxyTools(server, registered)
+  // The SDK otherwise has no tools/list handler until the first tool is registered.
+  if (restricted && registered.size === 2) {
+    server.server.registerCapabilities({ tools: {} })
+    server.server.setRequestHandler('tools/list', () => ({ tools: [] }))
+  }
 }
 
 /** Remote schemas are advertised as data, not executed or compiled by the hub.
  * The upstream server validates its own arguments. Locally require an object.
  */
 function registerProxyTools(server: McpServer, registered: Set<string>): void {
+  const principal = mcpContext.getStore()?.principal
   for (const source of listProxySources()) {
     if (!source.enabled) continue
     for (const tool of source.tools.filter((tool) => source.allowed.includes(tool.name))) {
+      const grant = proxyGrant(source, tool.name)
+      if (!allowsTool(principal, grant)) continue
       const name = proxyToolName(source.alias, tool.name)
       if (registered.has(name)) continue
       registered.add(name)
@@ -223,6 +248,7 @@ function registerProxyTools(server: McpServer, registered: Set<string>): void {
         },
         _meta: AUTH_META,
       }, async (args) => {
+        if (!canCallGrant(grant)) return text(t`This MCP tool is not enabled.`, true)
         const started = Date.now()
         let ok = false
         try {

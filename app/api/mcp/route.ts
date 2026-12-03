@@ -7,6 +7,7 @@ import { oauthClient } from '@/lib/db/schema'
 import { BodyError, decodeRequestBody, logUnparsableBody } from '@/lib/mcp/body'
 import { mcpContext } from '@/lib/mcp/context'
 import { getMcpHandler } from '@/lib/mcp/server'
+import { principalFor } from '@/lib/members/store'
 import { clientIp, ipInCidr } from '@/lib/net'
 import { logger } from '@/lib/logger'
 import { SlidingWindow } from '@/lib/rate-limit'
@@ -46,6 +47,8 @@ function tooMany(retryAfterSec: number): Response {
 
 async function serve(req: Request, claims: JWTPayload, ip: string, resourceMetadata: string): Promise<Response> {
   if (!clientIsActive(claims)) return unauthorized(resourceMetadata)
+  const principal = principalFor(claims.sub)
+  if (!principal) return unauthorized(resourceMetadata)
   const clientId = clientIdOf(claims)
   const limit = limiter.hit(clientId ?? ip)
   if (!limit.allowed) {
@@ -60,7 +63,7 @@ async function serve(req: Request, claims: JWTPayload, ip: string, resourceMetad
     logger.warn({ err: error instanceof Error ? error.message : String(error) }, 'mcp request body decode failed')
     return Response.json({ jsonrpc: '2.0', error: { code: -32700, message: `Parse error: ${message}` }, id: null }, { status: 400 })
   }
-  const response = await mcpContext.run({ clientId, ip }, () => getMcpHandler()(decoded.request))
+  const response = await mcpContext.run({ clientId, ip, principal }, () => getMcpHandler()(decoded.request))
   if (response.status === 400) logUnparsableBody(req, decoded)
   return response
 }
