@@ -109,13 +109,16 @@ function requireActions(c: Config, what: string): void {
 }
 
 function vncHint(c: Config): string {
-  return c.vncUrl ? t` It can be passed by hand over VNC: ${c.vncUrl}` : ''
+  return c.vncUrl ? t` Inspect the tab in VNC: ${c.vncUrl}` : ''
 }
 
-const CHALLENGE = /just a moment|checking your browser|verify you are human|verifying you are human|cf-chl|challenge-platform|attention required.*cloudflare|подтвердите, что вы (не робот|человек)/i
+const CLOUDFLARE_CHECK = /\bcf-chl(?:-[\w-]+)?\b|\battention required[\s!|:–—-]+cloudflare\b/i
+const GENERIC_CHECK = /just a moment|checking your browser|verify(?:ing)? (?:that )?you are human|challenge-platform|подтвердите, что вы (?:не робот|человек)/i
 
-export function isChallenge(snapshot: string): boolean {
-  return snapshot.length < 4000 && CHALLENGE.test(snapshot)
+function browserCheck(snapshot: string): 'cloudflare' | 'generic' | null {
+  if (snapshot.length >= 4000) return null
+  if (CLOUDFLARE_CHECK.test(snapshot)) return 'cloudflare'
+  return GENERIC_CHECK.test(snapshot) ? 'generic' : null
 }
 
 /** One page of the snapshot, cut to the limit, with the offset to continue from. */
@@ -129,8 +132,11 @@ function renderPage(c: Config, page: SnapshotPage, offset: number, head: string[
   const { text, next } = snapshotPage(page, offset, c.snapshotLimit)
   const lines = [...head, '', text || t`(empty page)`]
   if (next !== null) lines.push(t`… (offset to continue: ${next})`)
-  if (offset === 0 && isChallenge(text)) {
-    lines.push('', t`This looks like a Cloudflare check, not the content. Wait and repeat browser_snapshot, look at browser_snapshot(screenshot: true).${vncHint(c)}`)
+  const check = offset === 0 ? browserCheck(page.snapshot ?? '') : null
+  if (check) {
+    const label = check === 'cloudflare' ? t`This looks like a Cloudflare check, not the page content.`
+      : t`This looks like a browser check, not the page content. The provider is unknown.`
+    lines.push('', label, t`Use browser_snapshot with the same tab ID to see its current state.` + vncHint(c))
   }
   return lines.join('\n')
 }
@@ -234,9 +240,10 @@ export const browser = defineConnector<Config>({
         }
         const opened = await cf.openTab(sessionKey(), url)
         const text = await pageAfter(config, cf, opened.tabId)
-        return opened.httpStatus && opened.httpStatus >= 400 ? t`${text}
-
-The site answered ${opened.httpStatus}.` : text
+        const status = opened.httpStatus
+        if (typeof status !== 'number' || status < 400) return text
+        // /tabs reports the first navigation; the snapshot may show a different document.
+        return text + '\n\n' + t`Initial navigation: HTTP ${status}. The current page’s HTTP status is unknown.`
       },
     }),
 

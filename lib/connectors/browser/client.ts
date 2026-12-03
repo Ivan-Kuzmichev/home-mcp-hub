@@ -76,7 +76,7 @@ export class CamofoxClient {
     if (res.ok || (res.status === 404 && opts.missingOk)) return res
 
     const reason = await errorReason(res)
-    if (res.status === 401) throw new ToolError(t`camofox: wrong access key (401) — check the connector settings`)
+    if (res.status === 401) throw new ToolError(t`camofox API returned 401 — check the connector access key`)
     if (res.status === 403 && opts.auth === 'api') throw new ToolError(t`camofox: wrong API key (403) — cookie import is not allowed`)
     if (res.status === 404 && opts.tab) throw new ToolError(tr(TAB_GONE))
     if (res.status === 409) throw new ToolError(t`The page changed — take a browser_snapshot and repeat with new refs (${reason || 409})`)
