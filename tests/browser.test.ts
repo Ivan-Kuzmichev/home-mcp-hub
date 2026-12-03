@@ -24,7 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-type Opts = { snapshot?: string; url?: string; status?: (c: Call) => number | undefined }
+type Opts = { snapshot?: string | (() => string); url?: string; status?: (c: Call) => number | undefined; navigationStatus?: number }
 
 function camofox(opts: Opts = {}) {
   return mockFetch(async (c: Call) => {
@@ -34,9 +34,9 @@ function camofox(opts: Opts = {}) {
     if (p === '/health') return Response.json({ ok: true, browserRunning: true, activeTabs: 1, activeSessions: 1 })
     if (p === '/openapi.json') return Response.json({ info: { version: '1.18.1' } })
     if (p === '/tabs' && c.method === 'GET') return Response.json({ running: true, tabs: [{ tabId: 't1', url: 'https://news.ycombinator.com/', title: 'Hacker News' }] })
-    if (p === '/tabs' && c.method === 'POST') return Response.json({ tabId: 't1', url: 'https://news.ycombinator.com/', httpStatus: 200 })
+    if (p === '/tabs' && c.method === 'POST') return Response.json({ tabId: 't1', url: 'https://news.ycombinator.com/', httpStatus: opts.navigationStatus ?? 200 })
     if (p.endsWith('/snapshot')) {
-      const snap = opts.snapshot ?? '- link "Show HN" [e1]\n- link "Ask HN" [e2]'
+      const snap = (typeof opts.snapshot === 'function' ? opts.snapshot() : opts.snapshot) ?? '- link "Show HN" [e1]\n- link "Ask HN" [e2]'
       const res: Record<string, unknown> = { url: opts.url ?? 'https://news.ycombinator.com/', snapshot: snap, hasMore: false }
       if (c.url.searchParams.get('includeScreenshot') === 'true') res.screenshot = { data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }
       return Response.json(res)
@@ -102,9 +102,9 @@ describe('Browser connector', () => {
     expect(tabs.url.searchParams.get('userId')).toBe('hub')
   })
 
-  it('401 means a wrong access key, a refused connection points at the container', async () => {
+  it('401 from the API points at the access key, a refused connection points at the container', async () => {
     camofox({ status: (c) => (c.url.pathname === '/tabs' ? 401 : undefined) })
-    expect(await browser.test(cfg())).toMatchObject({ ok: false, summary: expect.stringContaining('неверный access key (401)') })
+    expect(await browser.test(cfg())).toMatchObject({ ok: false, summary: expect.stringContaining('API camofox вернул 401') })
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }))))
     await expect(runTool(browser, 'browser_tabs', cfg())).rejects.toThrow('camofox недоступен: соединение отклонено — проверь контейнер camofox и адрес в настройках')
   })
@@ -135,11 +135,50 @@ describe('Browser connector', () => {
     expect(calls.at(-1)!.url.searchParams.get('offset')).toBe('2000')
   })
 
-  it('flags a Cloudflare challenge and links VNC', async () => {
-    camofox({ snapshot: '- heading "Just a moment..."\n- text "Verify you are human"' })
-    const text = await runTool(browser, 'browser_snapshot', cfg({ vncUrl: 'http://192.168.1.5:6080' }), { tab: 't1' })
+  it('does not attribute a generic check to Cloudflare and keeps the tab usable for status inspection', async () => {
+    let snap = '- heading "Verify you are human"'
+    const calls = camofox({ navigationStatus: 401, snapshot: () => snap })
+    const config = cfg({ vncUrl: 'http://192.168.1.5:6080' })
+    const first = await runTool(browser, 'browser_open', config, { url: 'https://news.ycombinator.com' })
+    expect(first).toContain('tab: t1')
+    expect(first).toContain('Первая навигация: HTTP 401. HTTP-статус текущей страницы неизвестен.')
+    expect(first).toContain('Провайдер неизвестен')
+    expect(first).toContain('VNC: http://192.168.1.5:6080')
+    expect(first).not.toContain('Cloudflare')
+    expect(first).not.toContain('ключ доступа')
+
+    snap = '- heading "Example content"'
+    const current = await runTool(browser, 'browser_snapshot', config, { tab: 't1' })
+    expect(current).toContain('Example content')
+    expect(current).not.toContain('401')
+    expect(current).not.toContain('проверку браузера')
+    expect(calls.filter((c) => c.method === 'POST' && c.url.pathname === '/tabs')).toHaveLength(1)
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  })
+
+  it('does not present an initial 401 as the status of an already-rendered document', async () => {
+    camofox({ navigationStatus: 401, snapshot: '- heading "Example content"' })
+    const text = await runTool(browser, 'browser_open', cfg(), { url: 'https://news.ycombinator.com' })
+    expect(text).toContain('Example content')
+    expect(text).toContain('Первая навигация: HTTP 401. HTTP-статус текущей страницы неизвестен.')
+    expect(text).not.toContain('проверку браузера')
+    expect(text).not.toContain('Сайт ответил 401')
+  })
+
+  it('keeps an initial 403 visible without guessing the provider or current status', async () => {
+    const calls = camofox({ navigationStatus: 403, snapshot: '- heading "Forbidden"' })
+    const text = await runTool(browser, 'browser_open', cfg(), { url: 'https://news.ycombinator.com' })
+    expect(text).toContain('Forbidden')
+    expect(text).toContain('Первая навигация: HTTP 403. HTTP-статус текущей страницы неизвестен.')
+    expect(text).not.toContain('Cloudflare')
+    expect(calls.filter((c) => c.method === 'POST' && c.url.pathname === '/tabs')).toHaveLength(1)
+  })
+
+  it('recognizes Cloudflare when there is an explicit marker', async () => {
+    camofox({ snapshot: '- heading "Attention Required! | Cloudflare"' })
+    const text = await runTool(browser, 'browser_snapshot', cfg(), { tab: 't1' })
     expect(text).toContain('проверку Cloudflare')
-    expect(text).toContain('VNC: http://192.168.1.5:6080')
+    expect(text).toContain('с тем же ID вкладки')
   })
 
   it('an expired tab gets a clear message', async () => {
