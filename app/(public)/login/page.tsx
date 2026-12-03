@@ -8,6 +8,7 @@ import { getAuth } from '@/lib/auth'
 import { env } from '@/lib/env'
 import { prefixedIcons } from '@/lib/icons'
 import { getPrefix, href } from '@/lib/prefix'
+import { isHubOwner } from '@/lib/members/store'
 import { HUB_VERSION } from '@/lib/version'
 import { t } from '@/lib/i18n'
 
@@ -21,7 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // Claude's authorization request sends the user here with a signed query (sig=…).
   const oauth = typeof (await searchParams).sig === 'string'
   const session = await getAuth().api.getSession({ headers: await headers() })
-  if (session?.user.twoFactorEnabled && !oauth) redirect(href('/admin'))
+  if (session?.user.twoFactorEnabled && !oauth) redirect(href(isHubOwner(session.user.id) ? '/admin' : '/connected'))
 
   const prefix = getPrefix()
   const host = new URL(env().BASE_URL).host

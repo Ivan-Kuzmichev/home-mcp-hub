@@ -36,10 +36,10 @@ export function LoginForm({ initialStep, oauth }: { initialStep: 'password' | 's
     setStep(next)
   }
 
-  /** After the second factor: continue the OAuth flow for Claude, or open the admin panel. */
+  /** After the second factor: continue the OAuth flow, or open the account landing page. */
   function finish(data: unknown) {
     // Full navigation so the server sees the fresh session cookie.
-    window.location.assign(oauthRedirectUrl(data) ?? href('/admin'))
+    window.location.assign(oauthRedirectUrl(data) ?? href('/connected'))
   }
 
   async function submitPassword(e: React.FormEvent) {
@@ -50,7 +50,7 @@ export function LoginForm({ initialStep, oauth }: { initialStep: 'password' | 's
     setBusy(false)
     if (error) return setError(authErrorMessage(error, error.status === 401 ? t`Wrong email or password.` : t`Could not sign in (error ${error.status ?? '?'})`))
     if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) return go('totp')
-    // Signed in, but 2FA is not set up yet: it is mandatory for the admin.
+    // Signed in, but 2FA is not set up yet: it is mandatory for every account.
     go('setup')
   }
 
@@ -83,7 +83,7 @@ export function LoginForm({ initialStep, oauth }: { initialStep: 'password' | 's
       <Card className="flex flex-col gap-5 p-6 sm:p-8">
         {step === 'password' && (
           <form className="flex flex-col gap-5" onSubmit={submitPassword}>
-            <Heading title={t`Admin sign-in`} subtitle={t`One account, registration is closed.`} />
+            <Heading title={t`Home Hub sign-in`} subtitle={t`Use your Home Hub account.`} />
             <Field id="email" label="Email">
               <Input id="email" type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
@@ -195,7 +195,7 @@ function TwoFactorSetup({ knownPassword, oauth, onDone }: { knownPassword: strin
           void start(password)
         }}
       >
-        <Heading title={t`Turn on the second factor`} subtitle={t`The admin panel needs 2FA. Confirm the password to start.`} />
+        <Heading title={t`Turn on the second factor`} subtitle={t`Your Home Hub account needs 2FA. Confirm the password to start.`} />
         <Field id="setup-password" label={t`Password`}>
           <Input id="setup-password" type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>

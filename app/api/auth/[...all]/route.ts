@@ -1,6 +1,7 @@
 import { authSubpath, getAuth, hubUrls, isMcpAvailable, toPublicAuthRequest } from '@/lib/auth'
 import { recordAuthEvent } from '@/lib/auth-events'
 import { clientIp } from '@/lib/net'
+import { principalFor } from '@/lib/members/store'
 import { guardAuthRequest, withDefaultResource } from '@/lib/oauth-guard'
 
 export const dynamic = 'force-dynamic'
@@ -12,9 +13,10 @@ async function handle(request: Request): Promise<Response> {
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
   let body = hasBody ? await request.arrayBuffer() : undefined
 
-  const blocked = await guardAuthRequest({ method: request.method, path, body, contentType, ip: clientIp(request.headers) }, () =>
-    auth.api.getSession({ headers: request.headers }),
-  )
+  const blocked = await guardAuthRequest({ method: request.method, path, body, contentType, ip: clientIp(request.headers) }, async () => {
+    const session = await auth.api.getSession({ headers: request.headers })
+    return session && principalFor(session.user.id) ? session : null
+  })
   if (blocked) return blocked
 
   let url = new URL(request.url)

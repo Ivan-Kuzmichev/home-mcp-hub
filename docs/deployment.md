@@ -114,3 +114,9 @@ docker compose exec hub node -e "require('better-sqlite3')('/data/hub.db').backu
 ```
 
 Back up `.env` separately and keep it secret: without `HUB_MASTER_KEY` the service passwords can't be decrypted.
+
+## Invite another user
+
+Open **Users** (under **More** on phones), give the guest a name and email, and share the one-time invitation privately. It expires after 48 hours. The guest sets a password and enables their own 2FA. Select concrete tools and optional assistant instructions on the account card, then copy its MCP URL. Use OAuth in the guest's own client. Enable client registration on **MCP access** just before connecting a new ChatGPT or Claude client.
+
+The URL uses the same protected hub resource for everyone. Identity and tool permissions come from OAuth, not from the URL or assistant instructions. A guest has no admin access and sees only explicitly shared tools. Data and credentials behind a granted tool are shared; a grant does not isolate documents, upstream Telegram accounts, or other service data. Hub diagnostics, scripts and custom script tools are owner-only. If proxy settings or discovery change, review affected tool grants again. **Revoke user access** ends that account's sessions and permissions without affecting the owner.
