@@ -30,7 +30,7 @@ export function MemberForm({ action, submit, children }: {
 
 export function RevokeMember({ action, id }: { action: (data: FormData) => void; id: string }) {
   const [confirm, setConfirm] = useState(false)
-  return <form action={action} className="flex flex-wrap items-center gap-2" onSubmit={() => setConfirm(false)}>
+  return <form action={action} className="flex flex-wrap items-center gap-2">
     <input type="hidden" name="id" value={id} />
     {confirm ? <><input type="hidden" name="confirm" value="yes" /><Button type="submit" variant="destructive">{t`Confirm revocation`}</Button><Button type="button" variant="default" onClick={() => setConfirm(false)}>{t`Cancel`}</Button></>
       : <Button type="button" variant="default" onClick={() => setConfirm(true)}>{t`Revoke user access`}</Button>}

@@ -20,7 +20,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const params = await searchParams
   const members = listMembers()
   const selected = members.find((m) => m.id === params.user) ?? members[0]
-  const add = params.add === '1' || !selected
+  const add = params.add === '1' || !params.user || !selected
   const groups = memberToolGroups()
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
