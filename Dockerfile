@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26-alpine AS base
+# Keep build and runtime on the same patched Node.js base.
+ARG NODE_IMAGE=node:26.15.0-alpine3.25@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+
+FROM ${NODE_IMAGE} AS base
 # Node 25+ no longer ships corepack; it reads pnpm's version from packageManager.
 RUN npm install -g corepack@latest && corepack enable
 WORKDIR /app
@@ -17,7 +20,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
-FROM node:26-alpine AS runner
+FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 ARG HUB_GIT_SHA=dev
 ARG HUB_VERSION=dev
