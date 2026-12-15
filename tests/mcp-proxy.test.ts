@@ -110,7 +110,8 @@ describe('MCP Proxy', () => {
     expect(tools[0]?.description).toBe(description)
     expect(tools[1]?.description).toBe('s'.repeat(5999) + '…')
     expect(store.saveProxyDiscovery(source.alias, source.revision, tools)).toBe(true)
-    expect(store.saveAllowedProxyTools('tg', source.revision, ['get_messages', 'search_messages'])).toBe(true)
+    const discovered = store.proxySource('tg')!
+    expect(store.saveAllowedProxyTools('tg', discovered.revision, ['get_messages', 'search_messages'])).toBe(true)
 
     const result = await rpc<{ tools: { name: string }[] }>('tools/list')
     expect(result.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['tg__get_messages', 'tg__search_messages']))
