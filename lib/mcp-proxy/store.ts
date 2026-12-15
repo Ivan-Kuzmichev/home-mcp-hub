@@ -37,6 +37,8 @@ const sourceSchema = z.object({
     allowed: z.array(z.string()).max(MAX_TOOLS).optional(),
   }).optional(),
   revision: z.string(),
+  // Stable across discovery; replaced when the server or credentials change.
+  accessId: z.string().optional(),
   tools: z.array(toolSchema).max(MAX_TOOLS),
   allowed: z.array(z.string()).max(MAX_TOOLS),
 })
@@ -48,9 +50,10 @@ export function listProxySources(): ProxySource[] {
     const result = z.array(sourceSchema).max(MAX_SOURCES).safeParse(JSON.parse(getSetting(KEY) ?? '[]'))
     if (!result.success) return []
     return result.data.map((source) => {
-      if (!source.oauth) return source
+      const accessId = source.accessId ?? source.revision
+      if (!source.oauth) return { ...source, accessId }
       const { tools = [], allowed = [], ...oauth } = source.oauth
-      return { ...source, oauth, tools, allowed }
+      return { ...source, accessId, oauth, tools, allowed }
     })
   } catch {
     return []
@@ -88,6 +91,7 @@ export function saveProxySettings(settings: ProxySettings, edit: boolean, auth: 
     oauth,
     tools: keepTools ? previous.tools : [],
     allowed: keepTools ? previous.allowed : [],
+    accessId: keepTools ? previous.accessId : randomUUID(),
     revision: randomUUID(),
   }
   write([...sources.filter((s) => s.alias !== settings.alias), sourceSchema.parse(next)])
@@ -147,7 +151,7 @@ export function updateProxyOAuth(source: ProxySource, update: Partial<Pick<NonNu
   sources[i] = {
     ...current,
     oauth: { ...current.oauth, ...update },
-    ...(resetTools ? { tools: [], allowed: [], revision: randomUUID() } : {}),
+    ...(resetTools ? { tools: [], allowed: [], revision: randomUUID(), accessId: randomUUID() } : {}),
   }
   write(sources)
   return true

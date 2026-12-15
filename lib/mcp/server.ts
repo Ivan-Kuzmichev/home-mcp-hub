@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { getLang, t, tr } from '../i18n'
 import { localizeSchema } from '../i18n/schema'
 import { fromJsonSchema, type McpServer } from '@modelcontextprotocol/server'
@@ -15,6 +16,7 @@ import { listScripts, statusOf } from '../scripts/store'
 import { inputSchemaOf } from '../scripts/tool-spec'
 import { logger } from '../logger'
 import { mcpContext } from './context'
+import { clientCanCallTool, currentToolSelection } from './client-tool-policy'
 import { MCP_SCOPE } from '../auth'
 import { LOGO_DATA_URI, LOGO_PNG_DATA_URI } from '../brand'
 import { getCustomInstructions } from '../settings'
@@ -34,7 +36,12 @@ export const INSTRUCTIONS_HEAD = 512
  * tool come first and the connector parts follow. The list of services is left out — the model
  * sees it in the tools anyway.
  */
+function restrictedGuide(): string {
+  return t`This OAuth client has limited tool access. Use only the tools shown for this connection.`
+}
+
 export function buildGuide(): string {
+  if (currentToolSelection() !== null) return restrictedGuide()
   const states = connectorStates()
   const tools = visibleTools(states)
   const active = states.filter((s) => s.status === 'active')
@@ -48,6 +55,7 @@ export function buildGuide(): string {
 
 /** Text sent in `initialize`: the admin's own when «Свой initialize» is on, the full guide otherwise. */
 export function buildInstructions(): string {
+  if (currentToolSelection() !== null) return restrictedGuide()
   const custom = getCustomInstructions()
   return custom.enabled && custom.text.trim() ? custom.text.trim() : buildGuide()
 }
@@ -101,7 +109,8 @@ function jackettAccess(): JackettLinkAccess | null {
 }
 
 /** Run a tool, turn errors into short messages and write the journal entry. */
-async function runLogged(name: string, connectorId: string, args: unknown, fn: () => Promise<ToolOutput>) {
+async function runLogged(key: string, name: string, connectorId: string, args: unknown, fn: () => Promise<ToolOutput>) {
+  if (!clientCanCallTool(key)) return text(t`This MCP tool is not enabled.`, true)
   const started = Date.now()
   const ctx = mcpContext.getStore()
   const log = (ok: boolean, message: string) =>
@@ -123,16 +132,18 @@ async function runLogged(name: string, connectorId: string, args: unknown, fn: (
   }
 }
 
-function registerConnectorTool(server: McpServer, connectorId: string, tool: ErasedTool, config: unknown): void {
+function registerConnectorTool(server: McpServer, key: string, connectorId: string, tool: ErasedTool, config: unknown): void {
   server.registerTool(
     tool.name,
     { title: tr(tool.title), description: tr(tool.description), inputSchema: localizeSchema(tool.inputSchema), annotations: tool.annotations, _meta: AUTH_META },
     async (args: unknown) =>
-      runLogged(tool.name, connectorId, args, () => tool.run(args, { config, resolveResult: (id) => resolveResult(id, jackettAccess()) })),
+      runLogged(key, tool.name, connectorId, args, () => tool.run(args, { config, resolveResult: (id) => resolveResult(id, jackettAccess()) })),
   )
 }
 
 async function hubStatus(): Promise<string> {
+  const uptime = t`Home Hub v${HUB_VERSION} · uptime ${formatUptime(Date.now() - startedAt)}`
+  if (currentToolSelection() !== null) return uptime
   const states = connectorStates()
   const lines = await Promise.all(
     states.map(async (s) => {
@@ -152,12 +163,21 @@ async function hubStatus(): Promise<string> {
       }
     }),
   )
-  return [t`Home Hub v${HUB_VERSION} · uptime ${formatUptime(Date.now() - startedAt)}`, ...lines].join('\n')
+  return [uptime, ...lines].join('\n')
 }
 
-/** Called for every MCP request: tools reflect the current connector settings. */
-function initializeServer(server: McpServer): void {
-  server.registerTool(
+export type ClientToolOption = { key: string; name: string; title: string; group: string }
+type OfferTool = (key: string, name: string, title: string, group: string, register: () => void) => void
+
+/** Keep discovery, permissions UI and callbacks on the same catalog and collision rules. */
+function visitTools(subject: string | undefined, server?: McpServer, selection: Set<string> | null = null): ClientToolOption[] {
+  const tools: ClientToolOption[] = []
+  const offer: OfferTool = (key, name, title, group, register) => {
+    if (selection !== null && !selection.has(key)) return
+    tools.push({ key, name, title, group })
+    if (server) register()
+  }
+  offer('hub:hub_status', 'hub_status', t`Hub status`, 'Home Hub', () => server?.registerTool(
     'hub_status',
     {
       title: t`Hub status`,
@@ -166,12 +186,12 @@ function initializeServer(server: McpServer): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
       _meta: AUTH_META,
     },
-    async (args: unknown) => runLogged('hub_status', 'hub', args, hubStatus),
-  )
+    async (args: unknown) => runLogged('hub:hub_status', 'hub_status', 'hub', args, hubStatus),
+  ))
 
   // Only with «Свой initialize»: then the full rules are no longer in the instructions.
   if (getCustomInstructions().enabled) {
-    server.registerTool(
+    offer('hub:hub_guide', 'hub_guide', t`Hub rules`, 'Home Hub', () => server?.registerTool(
       'hub_guide',
       {
         title: t`Hub rules`,
@@ -180,8 +200,8 @@ function initializeServer(server: McpServer): void {
         annotations: { readOnlyHint: true, openWorldHint: false },
         _meta: AUTH_META,
       },
-      async (args: unknown) => runLogged('hub_guide', 'hub', args, async () => buildGuide()),
-    )
+      async (args: unknown) => runLogged('hub:hub_guide', 'hub_guide', 'hub', args, async () => buildGuide()),
+    ))
   }
 
   // Tool names are global in MCP: a clash would make registerTool throw and break every call.
@@ -194,28 +214,43 @@ function initializeServer(server: McpServer): void {
         continue
       }
       registered.add(tool.name)
-      registerConnectorTool(server, state.connector.id, tool, state.config)
+      const key = `connector:${state.connector.id}:${tool.name}`
+      offer(key, tool.name, tr(tool.title), tr(state.connector.name), () => {
+        if (server) registerConnectorTool(server, key, state.connector.id, tool, state.config)
+      })
     }
   }
-  registerCustomTools(server, registered)
-  registerProxyTools(server, registered)
+  registerCustomTools(server, registered, offer)
+  registerProxyTools(server, registered, offer, subject)
+  return tools
+}
+
+export function listClientToolOptions(subject: string): ClientToolOption[] {
+  return visitTools(subject)
+}
+
+/** Called for every MCP request; the verified OAuth client comes from request context. */
+function initializeServer(server: McpServer): void {
+  visitTools(mcpContext.getStore()?.subject, server, currentToolSelection())
 }
 
 /** Remote schemas are advertised as data, not executed or compiled by the hub.
  * The upstream server validates its own arguments. Locally require an object.
  */
-function registerProxyTools(server: McpServer, registered: Set<string>): void {
+function registerProxyTools(server: McpServer | undefined, registered: Set<string>, offer: OfferTool, subject?: string): void {
   for (const source of listProxySources()) {
-    if (!source.enabled || !proxyVisibleTo(source, mcpContext.getStore()?.subject)) continue
+    if (!source.enabled || !proxyVisibleTo(source, subject)) continue
     for (const tool of source.tools.filter((tool) => source.allowed.includes(tool.name))) {
       const name = proxyToolName(source.alias, tool.name)
       if (registered.has(name)) continue
       registered.add(name)
-      const inputSchema = fromJsonSchema<Record<string, unknown>>(tool.inputSchema, proxyObjectValidator)
-      server.registerTool(name, {
+      // A re-reviewed, materially changed tool is not implicitly granted by an old policy.
+      const schemaVersion = createHash('sha256').update(JSON.stringify(tool)).digest('hex')
+      const key = `proxy:${source.accessId ?? source.revision}:${name}:${schemaVersion}`
+      offer(key, name, name, source.label, () => server?.registerTool(name, {
         title: name,
         description: tool.description,
-        inputSchema,
+        inputSchema: fromJsonSchema<Record<string, unknown>>(tool.inputSchema, proxyObjectValidator),
         annotations: {
           readOnlyHint: tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true,
           destructiveHint: tool.annotations?.destructiveHint === true || (tool.annotations?.destructiveHint !== false && tool.annotations?.readOnlyHint !== true),
@@ -223,6 +258,7 @@ function registerProxyTools(server: McpServer, registered: Set<string>): void {
         },
         _meta: AUTH_META,
       }, async (args) => {
+        if (!clientCanCallTool(key)) return text(t`This MCP tool is not enabled.`, true)
         const started = Date.now()
         let ok = false
         try {
@@ -237,13 +273,13 @@ function registerProxyTools(server: McpServer, registered: Set<string>): void {
           const ctx = mcpContext.getStore()
           logToolCall({ tool: name, connectorId: 'mcp-proxy', args: undefined, ok, durationMs: Date.now() - started, clientId: ctx?.clientId, ip: ctx?.ip })
         }
-      })
+      }))
     }
   }
 }
 
 /** Approved, switched-on MCP tools from the Scripts screen — only while that connector is on. */
-function registerCustomTools(server: McpServer, registered: Set<string>): void {
+function registerCustomTools(server: McpServer | undefined, registered: Set<string>, offer: OfferTool): void {
   if (!activeConfig('scripts')) return
   for (const s of listScripts()) {
     if (s.kind !== 'tool' || statusOf(s) !== 'active' || !s.spec) continue
@@ -253,7 +289,8 @@ function registerCustomTools(server: McpServer, registered: Set<string>): void {
     }
     registered.add(s.name)
     const spec = s.spec
-    server.registerTool(
+    const key = `script:${s.id}:${s.codeHash}`
+    offer(key, s.name, s.name, t`Scripts`, () => server?.registerTool(
       s.name,
       {
         title: s.name,
@@ -263,12 +300,12 @@ function registerCustomTools(server: McpServer, registered: Set<string>): void {
         _meta: AUTH_META,
       },
       async (args: unknown) =>
-        runLogged(s.name, 'scripts', args, async () => {
+        runLogged(key, s.name, 'scripts', args, async () => {
           const r = await executeTool(s.id, inputSchemaOf(spec).parse(args))
           if (!r.ok) throw new ToolError(r.error ?? t`error`)
           return r.output ?? (r.logs.length ? r.logs.join('\n') : t`Done`)
         }),
-    )
+    ))
   }
 }
 
@@ -287,7 +324,7 @@ export function getMcpHandler(): (req: Request) => Promise<Response> {
         { src: LOGO_DATA_URI, mimeType: 'image/svg+xml', sizes: ['any'] },
       ],
     }
-    globalForMcp.__hubMcp = { key, handler: createMcpHandler(initializeServer, { serverInfo, instructions }) }
+    globalForMcp.__hubMcp = { key, handler: createMcpHandler(initializeServer, { serverInfo, instructions, capabilities: { tools: {} } }) }
   }
   return globalForMcp.__hubMcp.handler
 }

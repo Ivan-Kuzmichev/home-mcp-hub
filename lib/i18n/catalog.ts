@@ -18,3 +18,5 @@ import '../prototypes/ru'
 import '../../components/ru'
 import './ru/hub'
 import '../mcp-proxy/ru'
+
+import './ru/client-tools'

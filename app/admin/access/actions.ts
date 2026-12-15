@@ -10,6 +10,8 @@ import { isValidCidr } from '@/lib/net'
 import { CLIENT_PRESETS, setAllowedClients, type ClientKind } from '@/lib/oauth-clients'
 import { setAllowedCidrs, setDcrAllowed } from '@/lib/settings'
 import { t } from '@/lib/i18n'
+import { saveClientToolSelection } from '@/lib/mcp/client-tool-policy'
+import { listClientToolOptions } from '@/lib/mcp/server'
 
 export async function setDcrAction(formData: FormData): Promise<void> {
   await requireAdmin()
@@ -63,4 +65,27 @@ export async function setAllowedClientsAction(kinds: string[]): Promise<void> {
   const known = CLIENT_PRESETS.map((p) => p.id)
   setAllowedClients(known.filter((k): k is ClientKind => kinds.includes(k)))
   revalidatePath('/admin/access')
+}
+
+export type ClientToolsState = { saved?: boolean; error?: string }
+
+export async function saveClientToolsAction(_prev: ClientToolsState, formData: FormData): Promise<ClientToolsState> {
+  const admin = await requireAdmin()
+  const clientId = formData.get('clientId')
+  const mode = formData.get('mode')
+  if (typeof clientId !== 'string' || !clientId || (mode !== 'all' && mode !== 'selected')) {
+    return { error: t`Invalid client tool settings.` }
+  }
+  let allowed: string[] | null = null
+  if (mode === 'selected') {
+    const valid = new Set(listClientToolOptions(admin.user.id).map((tool) => tool.key))
+    allowed = []
+    for (const tool of new Set(formData.getAll('tool'))) {
+      if (typeof tool !== 'string' || !valid.has(tool)) return { error: t`Tools changed. Reopen this window and try again.` }
+      allowed.push(tool)
+    }
+  }
+  if (!saveClientToolSelection(clientId, allowed)) return { error: t`This OAuth client is no longer active.` }
+  revalidatePath('/admin/access')
+  return { saved: true }
 }
