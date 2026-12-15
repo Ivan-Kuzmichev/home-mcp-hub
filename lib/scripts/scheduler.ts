@@ -7,6 +7,7 @@ import { SecretVault } from './secrets'
 import { limitsFor, type LimitSettings } from './limits'
 import { getScript, listScripts, recordRun, statusOf, type Script } from './store'
 import { t } from '../i18n'
+import { clientCanCallTool } from '../mcp/client-tool-policy'
 
 /**
  * Hub tools for hub.tool(); imported lazily to avoid a cycle with the registry. Read-only tools
@@ -22,6 +23,7 @@ async function callHubTool(name: string, args: unknown, allowWrite: boolean): Pr
     if (state.status !== 'active') continue
     const tool = enabledTools(state).find((t) => t.name === name)
     if (!tool) continue
+    if (!clientCanCallTool(`connector:${state.connector.id}:${tool.name}`)) throw new Error(t`This MCP tool is not enabled.`)
     if (state.connector.id === 'scripts') throw new Error(t`${name} is not available to scripts`)
     if (!tool.annotations.readOnlyHint && !allowWrite) throw new Error(t`${name} changes data — scripts may do that only when the local network is open in the script settings`)
     const jackett = activeConfig('jackett') as { baseUrl?: string; apiKey?: string } | null

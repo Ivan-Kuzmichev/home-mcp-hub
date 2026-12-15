@@ -83,6 +83,15 @@ Then point the connectors at `http://127.0.0.1:<port>`. For qBittorrent in the "
 5. The hub page opens: sign in, enter the 2FA code, press "Allow". Client registration turns off by itself.
 6. The card "Allowed clients" on the same screen shows which clients are allowed to register at all.
 
+In **MCP access → OAuth clients**, select a client to configure its tools. **Only selected tools**
+applies to all current and future tokens of that client, and denies newly added tools until selected.
+An empty selection blocks every tool. **All available tools** preserves the previous behavior.
+Global connector settings and upstream OAuth ownership still apply. The limit belongs to the client
+ID, not to the app name or a human account: a newly registered client has its own policy. This is
+a tool limit, not isolation of data that an allowed tool can already read or change.
+Before rolling back to a release without this feature, revoke restricted clients so the old version
+cannot serve them without their restrictions.
+
 ChatGPT reliably reads only the first ~512 characters of the server instructions. For it there is **Settings** → "Custom initialize":
 the client gets a short text, and the assistant takes the full rules from the `hub_guide` tool.
 

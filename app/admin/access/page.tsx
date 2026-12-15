@@ -2,6 +2,7 @@ import { t, tr, trc } from '@/lib/i18n'
 import { PageHeader } from '@/components/admin/page-header'
 import { DcrToggle } from '@/components/access/dcr-toggle'
 import { CidrForm } from '@/components/access/cidr-form'
+import { ClientToolsButton } from '@/components/access/client-tools-dialog'
 import { ClientsForm } from '@/components/access/clients-form'
 import { ConnectTabs } from '@/components/access/connect-tabs'
 import { Card } from '@/components/ui/card'
@@ -20,15 +21,25 @@ import { getPrefix } from '@/lib/prefix'
 import { getAllowedCidrs, isDcrAllowed } from '@/lib/settings'
 import { revokeClientAction, revokeTokenAction } from './actions'
 import { requireAdmin } from '@/lib/session'
+import { clientToolSelection } from '@/lib/mcp/client-tool-policy'
+import { listClientToolOptions } from '@/lib/mcp/server'
 
 export const dynamic = 'force-dynamic'
 
 export default async function AccessPage() {
   // Pages render in parallel with the layout: each one checks the session itself.
-  await requireAdmin()
+  const admin = await requireAdmin()
   const prefix = getPrefix()
   const urls = hubUrls(prefix)
   const clients = listClients()
+  const tools = clients.length ? listClientToolOptions(admin.user.id) : []
+  const labels = {
+    configure: t`Configure tools`, title: t`Tool access`, all: t`All available tools`,
+    selected: t`Only selected tools`, empty: t`There are no available tools.`,
+    policyHint: t`Changes affect every token of this client. New tools are not enabled automatically.`,
+    allHint: t`This also allows new tools as they become available to the client.`,
+    cancel: t`Cancel`, save: t`Save`, saved: t`Tool access saved`,
+  }
   const tokens = listActiveTokens()
   const connected = isMcpConnected()
   const last = lastToolCall()
@@ -92,22 +103,33 @@ export default async function AccessPage() {
           <Empty text={t`No clients. A client (Claude, ChatGPT) registers itself when connecting while registration is on.`} />
         ) : (
           <div className="flex flex-col">
-            {clients.map((c) => (
-              <div key={c.clientId} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-divider py-3 last:border-b-0">
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="font-medium">{c.name ?? t`No name`}</span>
-                  <span className="font-mono text-xs text-subtle">
-                    {shortId(c.clientId)} {t`· since`} {formatWhen(c.createdAt)}
+            {clients.map((c) => {
+              const selection = clientToolSelection(c.clientId)
+              const allowed = selection === null ? null : tools.filter((tool) => selection.has(tool.key)).map((tool) => tool.key)
+              return (
+                <div key={c.clientId} className={`relative isolate flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-divider px-3 py-3 last:border-b-0 ${c.disabled ? '' : 'rounded-md transition-colors hover:bg-secondary'}`}>
+                  {c.disabled ? (
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="font-medium">{c.name ?? t`No name`}</span>
+                      <span className="font-mono text-xs text-subtle">{shortId(c.clientId)} {t`· since`} {formatWhen(c.createdAt)}</span>
+                    </div>
+                  ) : (
+                    <ClientToolsButton clientId={c.clientId} shortId={shortId(c.clientId)} name={c.name ?? t`No name`}
+                      details={`${shortId(c.clientId)} ${t`· since`} ${formatWhen(c.createdAt)}`}
+                      tools={tools} allowed={allowed} labels={labels} />
+                  )}
+                  <LastCall clientId={c.clientId} />
+                  <Pill tone={c.hasConsent ? 'ok' : 'muted'}>{c.hasConsent ? t`consent given` : t`no consent`}</Pill>
+                  <span className="w-24 font-mono text-xs text-muted-foreground">
+                    {c.activeTokens} {c.activeTokens === 1 ? trc('one', 'active') : trc('many', 'active')}
                   </span>
+                  <Pill tone={allowed === null ? 'muted' : 'ok'}>{allowed === null ? labels.all : t`${allowed.length} tools allowed`}</Pill>
+                  <div className="relative z-20">
+                    <ConfirmButton action={revokeClientAction} fields={{ clientId: c.clientId }} label={t`Revoke`} />
+                  </div>
                 </div>
-                <LastCall clientId={c.clientId} />
-                <Pill tone={c.hasConsent ? 'ok' : 'muted'}>{c.hasConsent ? t`consent given` : t`no consent`}</Pill>
-                <span className="w-24 font-mono text-xs text-muted-foreground">
-                  {c.activeTokens} {c.activeTokens === 1 ? trc('one', 'active') : trc('many', 'active')}
-                </span>
-                <ConfirmButton action={revokeClientAction} fields={{ clientId: c.clientId }} label={t`Revoke`} />
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </Card>
