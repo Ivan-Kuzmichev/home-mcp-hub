@@ -2,7 +2,7 @@ import { Client, StreamableHTTPClientTransport, type CallToolResult } from '@mod
 import { t } from '../i18n'
 import { HUB_VERSION } from '../version'
 import { upstreamAccessToken, rejectUpstreamAccessToken } from './oauth'
-import { guardedProxyFetch, proxyUrl } from './network'
+import { guardedProxyFetch, proxyOAuthUrl, proxyUrl } from './network'
 import { MAX_TOOLS, proxySource, proxyToken, toolSchema, type ProxySource, type ProxyTool } from './store'
 
 export class ProxyError extends Error {}
@@ -27,7 +27,7 @@ async function withUpstream<T>(source: ProxySource, fn: (client: Client, signal:
     const token = source.oauth ? await upstreamAccessToken(source, makeFetch).catch(() => {
       throw new ProxyError(t`Upstream OAuth is unavailable. Check the connection or reconnect in MCP Proxy.`)
     }) : proxyToken(source)
-    const endpoint = proxyUrl(source.url, source.local, !!token)
+    const endpoint = source.oauth ? proxyOAuthUrl(source.url, source.local) : proxyUrl(source.url, source.local, !!token)
     const signal = AbortSignal.timeout(12_000)
     const network = makeFetch(endpoint, source.local, signal)
     const client = new Client({ name: 'home-mcp-hub-proxy', version: HUB_VERSION }, { capabilities: {}, jsonSchemaValidator: proxyObjectValidator })

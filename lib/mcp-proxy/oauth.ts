@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { decryptSecret, encryptSecret } from '../crypto'
-import { guardedProxyFetch, proxyUrl } from './network'
+import { guardedProxyFetch, proxyOAuthUrl } from './network'
 import { TOKEN, listProxySources, proxySource, updateProxyOAuth, type ProxySource } from './store'
 
 const windowMs = 10 * 60_000
@@ -34,7 +34,7 @@ type Grant = Provider & { access: string; refresh?: string; expiresAt?: number }
 class RejectedGrant extends Error {}
 
 function atSource(source: ProxySource, value: string) {
-  const url = proxyUrl(value, source.local, true)
+  const url = proxyOAuthUrl(value, source.local)
   if (url.origin !== new URL(source.url).origin) throw new Error('OAuth endpoints must share the MCP origin')
   return url
 }

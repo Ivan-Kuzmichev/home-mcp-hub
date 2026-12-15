@@ -17,6 +17,8 @@ vi.stubEnv('BASE_URL', 'https://hub.example')
 vi.stubEnv('BETTER_AUTH_SECRET', 'synthetic-hub-test-only-secret-012345')
 afterAll(() => { cleanup(); vi.unstubAllEnvs() })
 
+const { proxyOAuthUrl, proxyUrl } = await import('@/lib/mcp-proxy/network')
+const { discoverProxyTools } = await import('@/lib/mcp-proxy/client')
 const { getSetting, setSetting } = await import('@/lib/settings')
 const { rpc } = await import('@/lib/mcp/inspect')
 const { mcpContext } = await import('@/lib/mcp/context')
@@ -38,22 +40,25 @@ const tool = { name: 'read_chat', inputSchema: { type: 'object' as const } }
 
 function current() { return store.proxySource(settings.alias)! }
 
-function fakeProvider({ expiresIn = 3600, tokenEndpoint = issuer + '/token', replyToRefresh }: {
+function fakeProvider({ expiresIn = 3600, providerOrigin = issuer, tokenEndpoint = providerOrigin + '/token', replyToRefresh }: {
   expiresIn?: number
+  providerOrigin?: string
   tokenEndpoint?: string
   replyToRefresh?: () => Promise<Response>
 } = {}) {
   const grantForms: URLSearchParams[] = []
   const registrations: unknown[] = []
   const mcpCalls: string[] = []
+  const resource = providerOrigin + '/mcp'
   mocks.fetch.mockImplementation(async (url: URL, init?: RequestInit) => {
+    expect(url.origin).toBe(providerOrigin)
     switch (url.pathname) {
       case '/.well-known/oauth-protected-resource/mcp':
-        return Response.json({ resource: settings.url, authorization_servers: [issuer] })
+        return Response.json({ resource, authorization_servers: [providerOrigin] })
       case '/.well-known/oauth-authorization-server':
         return Response.json({
-          issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: tokenEndpoint,
-          registration_endpoint: issuer + '/register', response_types_supported: ['code'],
+          issuer: providerOrigin, authorization_endpoint: providerOrigin + '/authorize', token_endpoint: tokenEndpoint,
+          registration_endpoint: providerOrigin + '/register', response_types_supported: ['code'],
           code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
           authorization_response_iss_parameter_supported: true,
         })
@@ -128,6 +133,32 @@ describe('upstream OAuth', () => {
     expect(current().oauth?.grant).toMatch(/^v1:/)
     expect(getSetting(key)).not.toContain(access)
     expect(getSetting(key)).not.toContain(refresh)
+  })
+
+  it('discovers, connects and lists MCP tools over opt-in LAN HTTP with an HTTPS Hub callback', async () => {
+    const providerOrigin = 'http://192.168.10.12:8080'
+    expect(store.saveProxySettings({ ...settings, url: providerOrigin + '/mcp', local: true }, true, 'oauth', '', owner)).toBe(true)
+    const { grantForms, registrations, mcpCalls } = fakeProvider({ providerOrigin })
+    const { authorize, params } = await start()
+    params.set('iss', providerOrigin)
+    expect(authorize.origin).toBe(providerOrigin)
+    expect(registrations).toEqual([expect.objectContaining({ redirect_uris: [redirectUri] })])
+    expect(await oauth.finishProxyOAuth(params, owner, session, redirectUri)).toMatchObject({ connected: true })
+    expect(grantForms[0]?.get('resource')).toBe(providerOrigin + '/mcp')
+    expect(await discoverProxyTools(current())).toEqual([tool])
+    expect(mcpCalls).toContain('tools/list')
+  })
+
+  it('allows OAuth HTTP only for opt-in private IP literals; Bearer and the Hub callback still require HTTPS', () => {
+    const lan = 'http://192.168.1.10:8080/mcp'
+    expect(proxyOAuthUrl(lan, true).href).toBe(lan)
+    expect(proxyOAuthUrl('http://[fd00::12]:8080/mcp', true).protocol).toBe('http:')
+    expect(() => proxyOAuthUrl(lan, false)).toThrow()
+    for (const host of ['telegram.home.arpa', '8.8.8.8', '127.0.0.1', 'localhost', '169.254.169.254', '[::1]']) {
+      expect(() => proxyOAuthUrl('http://' + host + '/mcp', true)).toThrow()
+    }
+    expect(() => proxyUrl(lan, true, true)).toThrow('HTTPS required')
+    expect(() => oauth.upstreamCallbackUri('http://192.168.1.20', MCP_PROXY_OAUTH_CALLBACK)).toThrow('HTTPS BASE_URL')
   })
 
   it('refuses cross-origin metadata before sending any registration or token requests', async () => {

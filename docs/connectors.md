@@ -239,8 +239,8 @@ In **MCP Proxy**, add a Streamable HTTP server with a label, a unique prefix and
 Select **No authentication**, **Bearer** or **OAuth**. Leave the token field blank when editing to keep the
 current token on the same endpoint, or select **No authentication** to remove it. Tokens are encrypted
 with `HUB_MASTER_KEY` and never returned to the browser. Bearer requires HTTPS and redirects are
-not followed. Private networks are opt-in per server; plain HTTP is available only on private
-addresses without a token. Loopback and link-local addresses are not supported.
+not followed. Private networks are opt-in per server. No-auth sources can use private HTTP;
+OAuth has the separate local exception below. Loopback and link-local addresses are not supported.
 
 Save, then choose **Check connection and discover tools**. Approve only the tools you trust and
 save the selection. Approved tools (for example `memory__search`) use the same Hub URL and OAuth
@@ -255,15 +255,18 @@ not included. Discovery is limited to 128 tools per server and 16 servers per hu
 
 ### Upstream OAuth
 
-Save an HTTPS Streamable HTTP endpoint with **OAuth**, then choose **Connect OAuth**. Complete
+Save a Streamable HTTP endpoint with **OAuth**, then choose **Connect OAuth**. Complete
 the upstream login and consent in the same browser as the Hub admin session. Then discover and
 approve only the tools you want. These tools are listed and callable only by Hub clients
 authorized as the administrator who configured the source. It is not a per-chat permission
 boundary: the upstream account and its granted scopes determine what it can access.
 
 This version requires RFC 9728 / RFC 8414 path-based discovery, public dynamic client
-registration, and S256 PKCE. The MCP and OAuth endpoints must share one HTTPS origin, separate
-from the Hub. The callback is `/api/mcp-proxy/oauth/callback` at the Hub's HTTPS `BASE_URL`;
+registration, and S256 PKCE. The MCP and OAuth endpoints must share one origin, separate from the Hub.
+Use HTTPS by default. To use HTTP, enable **Allow private network addresses for this server**
+and use a literal private IP (not a hostname or loopback). Discovery, registration, login and
+the MCP endpoint must use that same address and port. Use HTTP only on a trusted LAN: OAuth
+codes, tokens and tool traffic are not encrypted on that leg. The callback is `/api/mcp-proxy/oauth/callback` at the Hub's HTTPS `BASE_URL`;
 do not add the private admin path to it. Avoid logging callback query strings in the reverse proxy.
 The Hub requests the upstream's default scope; review any optional permissions at consent.
 
@@ -273,6 +276,8 @@ requires approving tools again. **Disconnect OAuth from Hub** clears the local g
 approvals; it does not revoke the upstream grant or log out Telegram. For that, use the
 upstream provider's session controls.
 
-For Telegram, point the proxy at the HTTPS `/mcp` URL of a separately hosted
-[tg-mcp](https://github.com/qelphybox/tg-mcp/tree/v0.3.0). Its plain HTTP development URL won't
-work with this flow. In the upstream consent screen, use the minimum permissions you need.
+For Telegram, point the proxy at the `/mcp` URL of a separately hosted
+[tg-mcp](https://github.com/qelphybox/tg-mcp/tree/v0.3.0). For LAN HTTP, set
+`TG_MCP_PUBLIC_URL=http://192.168.1.10:8080` to the actual LAN address and use
+`http://192.168.1.10:8080/mcp` in the Hub. This address must be reachable by the Hub and your
+browser; do not forward its port to the internet. Use the minimum permissions needed at consent.

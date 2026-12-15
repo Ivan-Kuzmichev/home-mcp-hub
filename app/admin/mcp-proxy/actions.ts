@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n'
 import { discoverProxyTools, ProxyError } from '@/lib/mcp-proxy/client'
 import { env } from '@/lib/env'
 import { beginProxyOAuth, disconnectProxyOAuth, upstreamCallbackUri } from '@/lib/mcp-proxy/oauth'
-import { proxyUrl } from '@/lib/mcp-proxy/network'
+import { proxyOAuthUrl, proxyUrl } from '@/lib/mcp-proxy/network'
 import { ALIAS, MAX_TOOLS, TOKEN, deleteProxySource, proxySource, saveAllowedProxyTools, saveProxyDiscovery, saveProxySettings } from '@/lib/mcp-proxy/store'
 import { href, MCP_PROXY_OAUTH_CALLBACK } from '@/lib/prefix'
 import { requireAdmin } from '@/lib/session'
@@ -27,11 +27,12 @@ export async function saveProxyAction(_state: ProxyState, form: FormData): Promi
   if (!ALIAS.test(alias) || alias.includes('__') || !label || label.length > 64 || rawUrl.length > 512 || (auth !== 'none' && auth !== 'bearer' && auth !== 'oauth')) {
     return { error: t`Check the server name, prefix and URL.` }
   }
-  if (token && (token.length > 4096 || !TOKEN.test(token))) return { error: t`Invalid Bearer token.` }
+  if (auth === 'bearer' && token && (token.length > 4096 || !TOKEN.test(token))) return { error: t`Invalid Bearer token.` }
   let url: string
   try {
-    url = proxyUrl(rawUrl, local, auth !== 'none').href
+    url = (auth === 'oauth' ? proxyOAuthUrl(rawUrl, local) : proxyUrl(rawUrl, local, auth === 'bearer')).href
   } catch {
+    if (auth === 'oauth') return { error: t`Use a direct HTTPS URL, or a private IP over HTTP with local access enabled. Do not include credentials, a query, or a fragment.` }
     return { error: t`Use a direct HTTPS URL without credentials, query or fragment. Local HTTP requires opt-in and no token.` }
   }
   if (url.length > 512) return { error: t`Check the server name, prefix and URL.` }
@@ -87,7 +88,7 @@ export async function connectProxyOAuthAction(_state: ProxyState, form: FormData
   try {
     authorize = await beginProxyOAuth(source, user.id, session.id, upstreamCallbackUri(env().BASE_URL, MCP_PROXY_OAUTH_CALLBACK))
   } catch {
-    return { error: t`Could not start OAuth. Check HTTPS, the MCP URL and upstream OAuth metadata.` }
+    return { error: t`Could not start OAuth. Check the MCP URL, network policy and upstream OAuth metadata. The Hub callback requires HTTPS.` }
   }
   redirect(authorize)
 }

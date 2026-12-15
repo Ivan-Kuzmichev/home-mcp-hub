@@ -25,6 +25,16 @@ export function proxyUrl(raw: string, local: boolean, authenticated: boolean) {
   return url
 }
 
+/** HTTP OAuth is a per-source LAN exception. A literal private address avoids DNS
+ * decisions made independently by the Hub and the user's browser. */
+export function proxyOAuthUrl(raw: string, local: boolean) {
+  const url = proxyUrl(raw, local, false)
+  if (url.protocol === 'http:' && !isIP(url.hostname.replace(/^\[|\]$/g, ''))) {
+    throw new Error('HTTP OAuth requires a literal private IP address')
+  }
+  return url
+}
+
 type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
 
 export function guardedProxyFetch(url: URL, local: boolean, signal: AbortSignal) {

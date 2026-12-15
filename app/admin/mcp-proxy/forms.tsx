@@ -1,7 +1,8 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import { Button, type ButtonProps } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { t } from '@/components/i18n-client'
 import type { ProxyState } from './actions'
 
@@ -23,4 +24,28 @@ export function ProxyForm({ action, children, submit, variant, className }: {
       </div>
     </form>
   )
+}
+
+export function ProxyAuthFields({ initial, hasToken }: { initial: 'none' | 'bearer' | 'oauth'; hasToken: boolean }) {
+  const [mode, setMode] = useState(initial)
+  return <>
+    <label className="grid gap-1.5">
+      {t`Upstream authentication`}
+      <select name="auth" className="h-10 rounded-md border border-input bg-background px-3" value={mode}
+        onChange={(event) => {
+          const value = event.currentTarget.value
+          setMode(value === 'bearer' || value === 'oauth' ? value : 'none')
+        }}>
+        <option value="none">{t`No authentication`}</option>
+        <option value="bearer">Bearer</option>
+        <option value="oauth">OAuth</option>
+      </select>
+    </label>
+    {mode === 'bearer' && <label className="grid gap-1.5">
+      {t`Bearer token`}
+      <Input name="token" type="password" autoComplete="new-password" maxLength={4096} placeholder={hasToken ? t`Token set. Leave blank to keep it.` : undefined} />
+      <span className="text-xs text-subtle">{t`The token is encrypted and never returned to the browser. Changing the endpoint or credentials resets tool approval.`}</span>
+    </label>}
+    {mode === 'oauth' && <p className="text-xs text-subtle">{t`For local HTTP, use a private IP address and enable local access below. HTTP does not encrypt OAuth traffic. Use it only on a trusted network.`}</p>}
+  </>
 }
