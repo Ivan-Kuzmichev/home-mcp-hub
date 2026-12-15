@@ -1,8 +1,9 @@
 import { Client, StreamableHTTPClientTransport, type CallToolResult } from '@modelcontextprotocol/client'
 import { t } from '../i18n'
 import { HUB_VERSION } from '../version'
-import { guardedProxyFetch, proxyUrl } from './network'
-import { MAX_TOOLS, proxyToken, toolSchema, type ProxySource, type ProxyTool } from './store'
+import { upstreamAccessToken, rejectUpstreamAccessToken } from './oauth'
+import { guardedProxyFetch, proxyOAuthUrl, proxyUrl } from './network'
+import { MAX_TOOLS, proxySource, proxyToken, toolSchema, type ProxySource, type ProxyTool } from './store'
 
 export class ProxyError extends Error {}
 
@@ -23,14 +24,20 @@ async function withUpstream<T>(source: ProxySource, fn: (client: Client, signal:
   if (count >= 4) throw new ProxyError(t`Too many upstream requests.`)
   inFlight.set(source.alias, count + 1)
   try {
-    const token = proxyToken(source)
-    const endpoint = proxyUrl(source.url, source.local, !!token)
+    const token = source.oauth ? await upstreamAccessToken(source, makeFetch).catch(() => {
+      throw new ProxyError(t`Upstream OAuth is unavailable. Check the connection or reconnect in MCP Proxy.`)
+    }) : proxyToken(source)
+    const endpoint = source.oauth ? proxyOAuthUrl(source.url, source.local) : proxyUrl(source.url, source.local, !!token)
     const signal = AbortSignal.timeout(12_000)
     const network = makeFetch(endpoint, source.local, signal)
     const client = new Client({ name: 'home-mcp-hub-proxy', version: HUB_VERSION }, { capabilities: {}, jsonSchemaValidator: proxyObjectValidator })
     const transport = new StreamableHTTPClientTransport(endpoint, {
       requestInit: { redirect: 'error' },
-      fetch: network.fetcher,
+      fetch: source.oauth && token ? async (input, init) => {
+        const response = await network.fetcher(input, init)
+        if (response.status === 401) rejectUpstreamAccessToken(source, token!)
+        return response
+      } : network.fetcher,
       ...(token ? { authProvider: { token: async () => token } } : {}),
     })
     try {
@@ -114,6 +121,9 @@ export function callProxyTool(source: ProxySource, name: string, args: Record<st
     const actual = (await safeList(client, signal, token)).find((tool) => tool.name === name)
     if (!approved || !actual || JSON.stringify(approved) !== JSON.stringify(actual)) {
       throw new ProxyError(t`The MCP tool changed. Discover and approve it again.`)
+    }
+    if (source.oauth && proxySource(source.alias)?.revision !== source.revision) {
+      throw new ProxyError(t`This MCP tool is not enabled.`)
     }
     const result = await client.callTool({ name, arguments: args }, { signal })
     return sanitizeProxyResult(result, token)

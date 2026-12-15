@@ -20,7 +20,7 @@ import { LOGO_DATA_URI, LOGO_PNG_DATA_URI } from '../brand'
 import { getCustomInstructions } from '../settings'
 import { HUB_VERSION } from '../version'
 import { callProxyTool, proxyObjectValidator, proxyToolName, ProxyError } from '../mcp-proxy/client'
-import { listProxySources, proxySource } from '../mcp-proxy/store'
+import { listProxySources, proxySource, proxyVisibleTo } from '../mcp-proxy/store'
 
 /** OpenAI hosts reliably use only the start of the server instructions. */
 export const INSTRUCTIONS_HEAD = 512
@@ -206,7 +206,7 @@ function initializeServer(server: McpServer): void {
  */
 function registerProxyTools(server: McpServer, registered: Set<string>): void {
   for (const source of listProxySources()) {
-    if (!source.enabled) continue
+    if (!source.enabled || !proxyVisibleTo(source, mcpContext.getStore()?.subject)) continue
     for (const tool of source.tools.filter((tool) => source.allowed.includes(tool.name))) {
       const name = proxyToolName(source.alias, tool.name)
       if (registered.has(name)) continue
@@ -227,7 +227,7 @@ function registerProxyTools(server: McpServer, registered: Set<string>): void {
         let ok = false
         try {
           const current = proxySource(source.alias)
-          if (!current || current.revision !== source.revision) return text(t`This MCP tool is not enabled.`, true)
+          if (!current || !proxyVisibleTo(current, mcpContext.getStore()?.subject) || current.revision !== source.revision) return text(t`This MCP tool is not enabled.`, true)
           const result = await callProxyTool(current, tool.name, args)
           ok = !result.isError
           return result
