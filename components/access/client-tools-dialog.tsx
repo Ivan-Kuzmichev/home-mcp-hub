@@ -6,12 +6,12 @@ import { saveClientToolsAction } from '@/app/admin/access/actions'
 import type { ClientToolOption } from '@/lib/mcp/server'
 
 type Labels = {
-  configure: string; title: string; all: string; selected: string; empty: string
-  policyHint: string; allHint: string; cancel: string; save: string; saved: string
+  configure: string; title: string; all: string; selected: string; except: string; empty: string
+  policyHint: string; allHint: string; exceptHint: string; cancel: string; save: string; saved: string
 }
 type Props = {
   clientId: string; shortId: string; name: string; details: string; tools: ClientToolOption[]
-  allowed: string[] | null; labels: Labels
+  policy: { mode: 'selected' | 'except'; entries: string[] } | null; labels: Labels
 }
 
 export function ClientToolsButton(props: Props) {
@@ -29,11 +29,13 @@ export function ClientToolsButton(props: Props) {
   </>
 }
 
-function ClientToolsDialog({ clientId, shortId, name, tools, allowed, labels, onClose }: Props & { onClose: (saved: boolean) => void }) {
+function ClientToolsDialog({ clientId, shortId, name, tools, policy, labels, onClose }: Props & { onClose: (saved: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  const [mode, setMode] = useState(allowed === null ? 'all' : 'selected')
-  const [selected, setSelected] = useState(() => new Set(allowed ?? []))
+  const [mode, setMode] = useState<string>(policy?.mode ?? 'all')
+  const [selected, setSelected] = useState(() => new Set(policy?.mode === 'selected' ? policy.entries : []))
+  const [excluded, setExcluded] = useState(() => new Set(policy?.mode === 'except' ? policy.entries : []))
+  const except = mode === 'except'
   const [state, action, pending] = useActionState(saveClientToolsAction, {})
   const groups = new Map<string, ClientToolOption[]>()
   for (const tool of tools) groups.set(tool.group, [...(groups.get(tool.group) ?? []), tool])
@@ -67,27 +69,33 @@ function ClientToolsDialog({ clientId, shortId, name, tools, allowed, labels, on
           value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="all">{labels.all}</option>
           <option value="selected">{labels.selected}</option>
+          <option value="except">{labels.except}</option>
         </select>
-        <p className="text-xs text-subtle">{mode === 'all' ? labels.allHint : labels.policyHint}</p>
-        {mode === 'selected' && (groups.size === 0 ? <p className="text-sm text-subtle">{labels.empty}</p> :
+        <p className="text-xs text-subtle">{mode === 'all' ? labels.allHint : except ? labels.exceptHint : labels.policyHint}</p>
+        {mode !== 'all' && (groups.size === 0 ? <p className="text-sm text-subtle">{labels.empty}</p> :
           [...groups].map(([group, entries]) => <fieldset key={group} className="space-y-1 rounded-md border border-divider px-3 py-2">
             <legend className="max-w-full break-words px-1 text-xs font-semibold text-primary">{group}</legend>
-            {entries.map((tool) => <label key={tool.key} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1.5 hover:bg-secondary">
-              <input type="checkbox" name="tool" value={tool.key} checked={selected.has(tool.key)} disabled={pending}
-                className="mt-1 accent-primary" onChange={(event) => {
-                  const checked = event.target.checked
-                  setSelected((previous) => {
-                    const next = new Set(previous)
-                    if (checked) next.add(tool.key)
-                    else next.delete(tool.key)
-                    return next
-                  })
-                }} />
-              <span className="min-w-0 break-words text-sm">
-                {tool.title}
-                {tool.title !== tool.name && <span className="block font-mono text-xs text-subtle">{tool.name}</span>}
-              </span>
-            </label>)}
+            {entries.map((tool) => {
+              const value = except ? tool.name : tool.key
+              const checked = (except ? excluded : selected).has(value)
+              const update = except ? setExcluded : setSelected
+              return <label key={tool.key} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1.5 hover:bg-secondary">
+                <input type="checkbox" name="tool" value={value} checked={checked} disabled={pending}
+                  className="mt-1 accent-primary" onChange={(event) => {
+                    const checked = event.target.checked
+                    update((previous) => {
+                      const next = new Set(previous)
+                      if (checked) next.add(value)
+                      else next.delete(value)
+                      return next
+                    })
+                  }} />
+                <span className="min-w-0 break-words text-sm">
+                  {tool.title}
+                  {tool.title !== tool.name && <span className="block font-mono text-xs text-subtle">{tool.name}</span>}
+                </span>
+              </label>
+            })}
           </fieldset>))}
       </div>
       <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-divider p-4 sm:p-5">

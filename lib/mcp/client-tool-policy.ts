@@ -3,37 +3,53 @@ import { getDb } from '../db'
 import { oauthClient, oauthClientToolPolicy } from '../db/schema'
 import { mcpContext } from './context'
 
-export function clientToolSelection(clientId: string): Set<string> | null {
+type SelectionMode = 'selected' | 'except'
+export type ToolSelection = { mode: SelectionMode; entries: Set<string> }
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string')
+
+export function clientToolSelection(clientId: string): ToolSelection | null {
   const row = getDb().select({ allowed: oauthClientToolPolicy.allowed }).from(oauthClientToolPolicy)
     .where(eq(oauthClientToolPolicy.clientId, clientId)).get()
   if (!row) return null
   try {
-    const allowed: unknown = JSON.parse(row.allowed)
-    if (Array.isArray(allowed) && allowed.every((item) => typeof item === 'string')) return new Set<string>(allowed)
+    const value: unknown = JSON.parse(row.allowed)
+    if (strings(value)) return { mode: 'selected', entries: new Set(value) }
+    if (value && typeof value === 'object' && 'mode' in value && value.mode === 'except' &&
+        'names' in value && strings(value.names)) {
+      return { mode: 'except', entries: new Set(value.names) }
+    }
   } catch { /* Corrupt policies must not unlock tools. */ }
-  return new Set()
+  return { mode: 'selected', entries: new Set() }
 }
 
-export function currentToolSelection(): Set<string> | null {
+export function currentToolSelection(): ToolSelection | null {
   const context = mcpContext.getStore()
   // The internal diagnostics transport has no request context. HTTP always supplies one.
-  return context ? context.clientId ? clientToolSelection(context.clientId) : new Set() : null
+  return context ? context.clientId ? clientToolSelection(context.clientId) : { mode: 'selected', entries: new Set() } : null
 }
 
-export function clientCanCallTool(key: string): boolean {
-  const selection = currentToolSelection()
-  return selection === null || selection.has(key)
+export function selectionAllows(selection: ToolSelection | null, key: string, name: string): boolean {
+  if (selection === null) return true
+  // Exclusions follow the public name so rediscovery or a schema edit cannot reopen a blocked tool.
+  return selection.mode === 'except' ? !selection.entries.has(name) : selection.entries.has(key)
 }
 
-export function saveClientToolSelection(clientId: string, allowed: readonly string[] | null): boolean {
+export function clientCanCallTool(key: string, name: string): boolean {
+  return selectionAllows(currentToolSelection(), key, name)
+}
+
+export function saveClientToolSelection(clientId: string, entries: readonly string[] | null, mode: SelectionMode = 'selected'): boolean {
   const db = getDb()
   return db.transaction((tx) => {
     const client = tx.select({ disabled: oauthClient.disabled }).from(oauthClient).where(eq(oauthClient.clientId, clientId)).get()
     if (!client || client.disabled) return false
-    if (allowed === null) {
+    if (entries === null) {
       tx.delete(oauthClientToolPolicy).where(eq(oauthClientToolPolicy.clientId, clientId)).run()
     } else {
-      const row = { clientId, allowed: JSON.stringify([...new Set(allowed)]) }
+      const unique = [...new Set(entries)]
+      // Keep the existing array format for allowlists. Older versions fail closed on the new form.
+      const row = { clientId, allowed: JSON.stringify(mode === 'except' ? { mode, names: unique } : unique) }
       tx.insert(oauthClientToolPolicy).values(row).onConflictDoUpdate({ target: oauthClientToolPolicy.clientId, set: { allowed: row.allowed } }).run()
     }
     return true

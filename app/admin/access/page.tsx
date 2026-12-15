@@ -21,7 +21,7 @@ import { getPrefix } from '@/lib/prefix'
 import { getAllowedCidrs, isDcrAllowed } from '@/lib/settings'
 import { revokeClientAction, revokeTokenAction } from './actions'
 import { requireAdmin } from '@/lib/session'
-import { clientToolSelection } from '@/lib/mcp/client-tool-policy'
+import { clientToolSelection, selectionAllows } from '@/lib/mcp/client-tool-policy'
 import { listClientToolOptions } from '@/lib/mcp/server'
 
 export const dynamic = 'force-dynamic'
@@ -35,9 +35,10 @@ export default async function AccessPage() {
   const tools = clients.length ? listClientToolOptions(admin.user.id) : []
   const labels = {
     configure: t`Configure tools`, title: t`Tool access`, all: t`All available tools`,
-    selected: t`Only selected tools`, empty: t`There are no available tools.`,
+    selected: t`Only selected tools`, except: t`All except selected tools`, empty: t`There are no available tools.`,
     policyHint: t`Changes affect every token of this client. New tools are not enabled automatically.`,
     allHint: t`This also allows new tools as they become available to the client.`,
+    exceptHint: t`Checked tools are blocked for every token of this client. New published tools are allowed automatically.`,
     cancel: t`Cancel`, save: t`Save`, saved: t`Tool access saved`,
   }
   const tokens = listActiveTokens()
@@ -105,7 +106,8 @@ export default async function AccessPage() {
           <div className="flex flex-col">
             {clients.map((c) => {
               const selection = clientToolSelection(c.clientId)
-              const allowed = selection === null ? null : tools.filter((tool) => selection.has(tool.key)).map((tool) => tool.key)
+              const policy = selection && { mode: selection.mode, entries: [...selection.entries] }
+              const allowedCount = tools.filter((tool) => selectionAllows(selection, tool.key, tool.name)).length
               return (
                 <div key={c.clientId} className={`relative isolate flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-divider px-3 py-3 last:border-b-0 ${c.disabled ? '' : 'rounded-md transition-colors hover:bg-secondary'}`}>
                   {c.disabled ? (
@@ -116,14 +118,14 @@ export default async function AccessPage() {
                   ) : (
                     <ClientToolsButton clientId={c.clientId} shortId={shortId(c.clientId)} name={c.name ?? t`No name`}
                       details={`${shortId(c.clientId)} ${t`· since`} ${formatWhen(c.createdAt)}`}
-                      tools={tools} allowed={allowed} labels={labels} />
+                      tools={tools} policy={policy} labels={labels} />
                   )}
                   <LastCall clientId={c.clientId} />
                   <Pill tone={c.hasConsent ? 'ok' : 'muted'}>{c.hasConsent ? t`consent given` : t`no consent`}</Pill>
                   <span className="w-24 font-mono text-xs text-muted-foreground">
                     {c.activeTokens} {c.activeTokens === 1 ? trc('one', 'active') : trc('many', 'active')}
                   </span>
-                  <Pill tone={allowed === null ? 'muted' : 'ok'}>{allowed === null ? labels.all : t`${allowed.length} tools allowed`}</Pill>
+                  <Pill tone={selection === null ? 'muted' : 'ok'}>{selection === null ? labels.all : selection.mode === 'except' ? t`Excluded: ${selection.entries.size}` : t`${allowedCount} tools allowed`}</Pill>
                   <div className="relative z-20">
                     <ConfirmButton action={revokeClientAction} fields={{ clientId: c.clientId }} label={t`Revoke`} />
                   </div>

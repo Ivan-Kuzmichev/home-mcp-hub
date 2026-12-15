@@ -89,6 +89,31 @@ describe('OAuth client tool permissions', () => {
     expect((await rpc('tools/list', 'fixture-unknown')).status).toBe(401)
   })
 
+  it('lists and calls all available tools except exclusions for that OAuth client', async () => {
+    const hermes = 'fixture-hermes'
+    const chat = 'fixture-chatgpt'
+    const initial = await names(chat)
+    expect(initial).toContain('prototype_list')
+    expect(saveClientToolSelection('hermes', ['prototype_list'], 'except')).toBe(true)
+    const expected = initial.filter((name) => name !== 'prototype_list')
+    expect(await names(hermes)).toEqual(expected)
+    expect(await names('fixture-hermes-refreshed')).toEqual(expected)
+    expect(await names(chat)).toEqual(initial)
+    const denied = await rpc('tools/call', hermes, { name: 'prototype_list', arguments: {} })
+    expect(denied.error || denied.result?.isError).toBeTruthy()
+    const allowed = await rpc('tools/call', hermes, { name: 'hub_status', arguments: {} })
+    expect(allowed.result?.content).toBeDefined()
+    expect(allowed.result?.isError).not.toBe(true)
+
+    setCustomInstructions({ enabled: true, text: 'Owner-only fixture' })
+    try {
+      expect(await names(hermes)).toContain('hub_guide')
+    } finally {
+      setCustomInstructions({ enabled: false, text: '' })
+      saveClientToolSelection('hermes', null)
+    }
+  })
+
   it('keeps proxy grants through unchanged discovery, not a replaced server or modified tool', async () => {
     const s = { alias: 'demo', label: 'Fixture', enabled: true, local: false, url: 'https://mcp.example/mcp' }
     const tool = { name: 'read', inputSchema: { type: 'object' as const } }
@@ -109,6 +134,11 @@ describe('OAuth client tool permissions', () => {
     expect(proxy.saveProxySettings({ ...s, url: 'https://other.example/mcp' }, true, 'none', '')).toBe(true)
     publish()
     expect(await names('fixture-hermes')).toEqual([])
+    expect(saveClientToolSelection('hermes', ['demo__read'], 'except')).toBe(true)
+    expect(await names('fixture-hermes')).not.toContain('demo__read')
+    publish({ ...tool, description: 'Updated fixture', inputSchema: { type: 'object' } })
+    expect(await names('fixture-chatgpt')).toContain('demo__read')
+    expect(await names('fixture-hermes')).not.toContain('demo__read')
   })
 
   it('also applies the client selection to native tools called by an approved script', async () => {
@@ -125,6 +155,9 @@ describe('OAuth client tool permissions', () => {
     expect(saveClientToolSelection('hermes', [scriptKey])).toBe(true)
     const denied = await rpc('tools/call', 'fixture-hermes', { name: 'my_read_fixture', arguments: {} })
     expect(denied.result?.isError).toBe(true)
+    expect(saveClientToolSelection('hermes', ['prototype_list'], 'except')).toBe(true)
+    const deniedByExclusion = await rpc('tools/call', 'fixture-hermes', { name: 'my_read_fixture', arguments: {} })
+    expect(deniedByExclusion.result?.isError).toBe(true)
     expect(saveClientToolSelection('hermes', [scriptKey, listKey])).toBe(true)
     const allowed = await rpc('tools/call', 'fixture-hermes', { name: 'my_read_fixture', arguments: {} })
     expect(allowed.result?.content).toBeDefined()

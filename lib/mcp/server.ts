@@ -16,7 +16,7 @@ import { listScripts, statusOf } from '../scripts/store'
 import { inputSchemaOf } from '../scripts/tool-spec'
 import { logger } from '../logger'
 import { mcpContext } from './context'
-import { clientCanCallTool, currentToolSelection } from './client-tool-policy'
+import { clientCanCallTool, currentToolSelection, selectionAllows, type ToolSelection } from './client-tool-policy'
 import { MCP_SCOPE } from '../auth'
 import { LOGO_DATA_URI, LOGO_PNG_DATA_URI } from '../brand'
 import { getCustomInstructions } from '../settings'
@@ -110,7 +110,7 @@ function jackettAccess(): JackettLinkAccess | null {
 
 /** Run a tool, turn errors into short messages and write the journal entry. */
 async function runLogged(key: string, name: string, connectorId: string, args: unknown, fn: () => Promise<ToolOutput>) {
-  if (!clientCanCallTool(key)) return text(t`This MCP tool is not enabled.`, true)
+  if (!clientCanCallTool(key, name)) return text(t`This MCP tool is not enabled.`, true)
   const started = Date.now()
   const ctx = mcpContext.getStore()
   const log = (ok: boolean, message: string) =>
@@ -170,10 +170,10 @@ export type ClientToolOption = { key: string; name: string; title: string; group
 type OfferTool = (key: string, name: string, title: string, group: string, register: () => void) => void
 
 /** Keep discovery, permissions UI and callbacks on the same catalog and collision rules. */
-function visitTools(subject: string | undefined, server?: McpServer, selection: Set<string> | null = null): ClientToolOption[] {
+function visitTools(subject: string | undefined, server?: McpServer, selection: ToolSelection | null = null): ClientToolOption[] {
   const tools: ClientToolOption[] = []
   const offer: OfferTool = (key, name, title, group, register) => {
-    if (selection !== null && !selection.has(key)) return
+    if (!selectionAllows(selection, key, name)) return
     tools.push({ key, name, title, group })
     if (server) register()
   }
@@ -258,7 +258,7 @@ function registerProxyTools(server: McpServer | undefined, registered: Set<strin
         },
         _meta: AUTH_META,
       }, async (args) => {
-        if (!clientCanCallTool(key)) return text(t`This MCP tool is not enabled.`, true)
+        if (!clientCanCallTool(key, name)) return text(t`This MCP tool is not enabled.`, true)
         const started = Date.now()
         let ok = false
         try {
