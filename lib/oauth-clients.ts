@@ -40,7 +40,7 @@ export const CLIENT_PRESETS: ClientPreset[] = [
   },
   {
     id: 'loopback',
-    name: 'Claude Code and local clients',
+    name: 'Local clients',
     hint: 'redirect to localhost (RFC 8252): the code goes only to the machine the client runs on',
     examples: ['http://localhost:{port}/callback', 'http://127.0.0.1:{port}/callback'],
     matches: (u) => u.protocol === 'http:' && isLoopback(u),
