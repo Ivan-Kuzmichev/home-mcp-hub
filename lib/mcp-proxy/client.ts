@@ -3,7 +3,7 @@ import { t } from '../i18n'
 import { HUB_VERSION } from '../version'
 import { upstreamAccessToken, rejectUpstreamAccessToken } from './oauth'
 import { guardedProxyFetch, proxyOAuthUrl, proxyUrl } from './network'
-import { MAX_TOOLS, proxySource, proxyToken, toolSchema, type ProxySource, type ProxyTool } from './store'
+import { MAX_TOOLS, MAX_TOOL_DESCRIPTION, proxySource, proxyToken, toolSchema, type ProxySource, type ProxyTool } from './store'
 
 export class ProxyError extends Error {}
 
@@ -78,9 +78,15 @@ function safeList(client: Client, signal: AbortSignal, token?: string) {
     do {
       const result = await client.listTools(cursor ? { cursor } : undefined, { signal })
       for (const raw of result.tools) {
-        const tool = toolSchema.safeParse(raw)
-        const serialized = tool.success ? JSON.stringify(tool.data) : ''
         if (++checked > MAX_TOOLS) throw new ProxyError(t`The MCP server exposes too many tools.`)
+        // Check for a leaked credential before clipping its possible location in the description.
+        const description = raw.description
+        if (token && description?.includes(token)) continue
+        const candidate = description && description.length > MAX_TOOL_DESCRIPTION
+          ? { ...raw, description: description.slice(0, MAX_TOOL_DESCRIPTION - 1) + '…' }
+          : raw
+        const tool = toolSchema.safeParse(candidate)
+        const serialized = tool.success ? JSON.stringify(tool.data) : ''
         if (!tool.success || serialized.length > 12_000 || (token && serialized.includes(token))) continue
         if (tools.has(tool.data.name)) throw new ProxyError(t`The MCP server returned duplicate tool names.`)
         tools.set(tool.data.name, tool.data)
