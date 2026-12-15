@@ -23,7 +23,7 @@ async function callHubTool(name: string, args: unknown, allowWrite: boolean): Pr
     if (state.status !== 'active') continue
     const tool = enabledTools(state).find((t) => t.name === name)
     if (!tool) continue
-    if (!clientCanCallTool(`connector:${state.connector.id}:${tool.name}`)) throw new Error(t`This MCP tool is not enabled.`)
+    if (!clientCanCallTool(`connector:${state.connector.id}:${tool.name}`, tool.name)) throw new Error(t`This MCP tool is not enabled.`)
     if (state.connector.id === 'scripts') throw new Error(t`${name} is not available to scripts`)
     if (!tool.annotations.readOnlyHint && !allowWrite) throw new Error(t`${name} changes data — scripts may do that only when the local network is open in the script settings`)
     const jackett = activeConfig('jackett') as { baseUrl?: string; apiKey?: string } | null

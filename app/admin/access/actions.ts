@@ -10,7 +10,7 @@ import { isValidCidr } from '@/lib/net'
 import { CLIENT_PRESETS, setAllowedClients, type ClientKind } from '@/lib/oauth-clients'
 import { setAllowedCidrs, setDcrAllowed } from '@/lib/settings'
 import { t } from '@/lib/i18n'
-import { saveClientToolSelection } from '@/lib/mcp/client-tool-policy'
+import { clientToolSelection, saveClientToolSelection } from '@/lib/mcp/client-tool-policy'
 import { listClientToolOptions } from '@/lib/mcp/server'
 
 export async function setDcrAction(formData: FormData): Promise<void> {
@@ -73,19 +73,26 @@ export async function saveClientToolsAction(_prev: ClientToolsState, formData: F
   const admin = await requireAdmin()
   const clientId = formData.get('clientId')
   const mode = formData.get('mode')
-  if (typeof clientId !== 'string' || !clientId || (mode !== 'all' && mode !== 'selected')) {
+  if (typeof clientId !== 'string' || !clientId || (mode !== 'all' && mode !== 'selected' && mode !== 'except')) {
     return { error: t`Invalid client tool settings.` }
   }
-  let allowed: string[] | null = null
-  if (mode === 'selected') {
-    const valid = new Set(listClientToolOptions(admin.user.id).map((tool) => tool.key))
-    allowed = []
+  let entries: string[] | null = null
+  if (mode !== 'all') {
+    const valid = new Set(listClientToolOptions(admin.user.id).map((tool) => mode === 'except' ? tool.name : tool.key))
+    entries = []
     for (const tool of new Set(formData.getAll('tool'))) {
       if (typeof tool !== 'string' || !valid.has(tool)) return { error: t`Tools changed. Reopen this window and try again.` }
-      allowed.push(tool)
+      entries.push(tool)
+    }
+    if (mode === 'except') {
+      // Unpublished tools don't appear in the form. Keep their exclusions in case they return.
+      const previous = clientToolSelection(clientId)
+      if (previous?.mode === 'except') {
+        for (const name of previous.entries) if (!valid.has(name)) entries.push(name)
+      }
     }
   }
-  if (!saveClientToolSelection(clientId, allowed)) return { error: t`This OAuth client is no longer active.` }
+  if (!saveClientToolSelection(clientId, entries, mode === 'except' ? 'except' : 'selected')) return { error: t`This OAuth client is no longer active.` }
   revalidatePath('/admin/access')
   return { saved: true }
 }
