@@ -1,7 +1,8 @@
 import { registerCatalog } from '../i18n/core'
 
 registerCatalog({
-  'MCP Proxy': 'MCP Proxy',
+  'MCP Proxy': 'MCP-прокси',
+  'Pick an MCP server to set it up': 'Выберите сервер для настройки',
   'Publish selected tools from external MCP servers through the existing hub connection.': 'Подключайте внешние MCP-серверы и выбирайте инструменты для существующего подключения к хабу.',
   'Add MCP server': 'Добавить сервер',
   'MCP servers': 'Серверы',
@@ -45,7 +46,7 @@ registerCatalog({
   'This MCP response type is not supported by the proxy.': 'Прокси не поддерживает этот тип ответа MCP.',
   'This MCP tool is not enabled.': 'Этот MCP-инструмент не включён.',
   'The MCP tool changed. Discover and approve it again.': 'Инструмент изменился. Обновите список и подтвердите его заново.',
-  'Upstream OAuth is unavailable. Check the connection or reconnect in MCP Proxy.': 'OAuth внешнего сервера недоступен. Проверьте подключение или войдите заново в MCP Proxy.',
+  'Upstream OAuth is unavailable. Check the connection or reconnect in MCP Proxy.': 'OAuth внешнего сервера недоступен. Проверьте подключение или переподключите OAuth в разделе «MCP-прокси».',
   'Could not start OAuth. Check the MCP URL, network policy and upstream OAuth metadata. The Hub callback requires HTTPS.': 'Не удалось начать вход. Проверьте адрес MCP, сетевые разрешения и метаданные OAuth. Адрес возврата в хабе должен быть HTTPS.',
   'Use a direct HTTPS URL, or a private IP over HTTP with local access enabled. Do not include credentials, a query, or a fragment.': 'Укажите прямой HTTPS-адрес или частный IP по HTTP с разрешённым локальным доступом. Без логина, пароля, параметров и фрагмента.',
   'For local HTTP, use a private IP address and enable local access below. HTTP does not encrypt OAuth traffic. Use it only on a trusted network.': 'Для HTTP укажите частный IP и разрешите локальный доступ ниже. HTTP не шифрует OAuth-трафик. Используйте его только в доверенной сети.',
