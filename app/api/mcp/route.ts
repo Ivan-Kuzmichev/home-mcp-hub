@@ -60,7 +60,7 @@ async function serve(req: Request, claims: JWTPayload, ip: string, resourceMetad
     logger.warn({ err: error instanceof Error ? error.message : String(error) }, 'mcp request body decode failed')
     return Response.json({ jsonrpc: '2.0', error: { code: -32700, message: `Parse error: ${message}` }, id: null }, { status: 400 })
   }
-  const response = await mcpContext.run({ clientId, ip }, () => getMcpHandler()(decoded.request))
+  const response = await mcpContext.run({ clientId, ip, subject: claims.sub }, () => getMcpHandler()(decoded.request))
   if (response.status === 400) logUnparsableBody(req, decoded)
   return response
 }

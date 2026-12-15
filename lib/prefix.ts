@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { getDb } from './db'
 import { setting } from './db/schema'
 
+export const MCP_PROXY_OAUTH_CALLBACK = '/api/mcp-proxy/oauth/callback'
 export const PREFIX_SETTING_KEY = 'mcp_path_secret'
 export const PREFIX_PATTERN = /^[0-9A-Za-z]{12,32}$/
 
@@ -83,6 +84,8 @@ export function decideRoute(pathname: string, prefix: string | null, opts: { dev
   if (opts.dev && (pathname.startsWith('/_next/') || pathname.startsWith('/__nextjs'))) return { type: 'pass' }
 
   if (!prefix) return { type: 'notFound' }
+  // Public callback URL contains no admin prefix; the route checks session and OAuth state.
+  if (pathname === MCP_PROXY_OAUTH_CALLBACK) return { type: 'pass' }
 
   const segments = pathname.split('/')
   // segments[0] is '' because pathname starts with '/'
@@ -109,6 +112,6 @@ export function decideRoute(pathname: string, prefix: string | null, opts: { dev
 
   const internal = '/' + segments.slice(2).join('/')
   // Internal route namespaces must not be reachable twice (e.g. /{secret}/p/x).
-  if (internal === '/p' || internal.startsWith('/p/') || internal.startsWith('/f/')) return { type: 'notFound' }
+  if (internal === MCP_PROXY_OAUTH_CALLBACK || internal === '/p' || internal.startsWith('/p/') || internal.startsWith('/f/')) return { type: 'notFound' }
   return { type: 'rewrite', pathname: internal }
 }

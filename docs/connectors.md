@@ -236,7 +236,7 @@ Secrets, network, `hub.tool`, **No approval** and the limits are shared with scr
 ## MCP Proxy
 
 In **MCP Proxy**, add a Streamable HTTP server with a label, a unique prefix and its direct URL.
-Select **No authentication** or **Bearer**. Leave the token field blank when editing to keep the
+Select **No authentication**, **Bearer** or **OAuth**. Leave the token field blank when editing to keep the
 current token on the same endpoint, or select **No authentication** to remove it. Tokens are encrypted
 with `HUB_MASTER_KEY` and never returned to the browser. Bearer requires HTTPS and redirects are
 not followed. Private networks are opt-in per server; plain HTTP is available only on private
@@ -244,12 +244,35 @@ addresses without a token. Loopback and link-local addresses are not supported.
 
 Save, then choose **Check connection and discover tools**. Approve only the tools you trust and
 save the selection. Approved tools (for example `memory__search`) use the same Hub URL and OAuth
-connection as built-in tools. All Hub clients share the selected tools and upstream token, so
-use a least-privilege token. If the client caches its tool list, refresh it or open a new chat.
+connection as built-in tools. Sources without upstream OAuth are shared across Hub clients, so use a least-privilege Bearer token. If the client caches its tool list, refresh it or open a new chat.
 Tool names and schemas are reported as data; read-only labels are hints from the upstream.
 The journal records the tool name, status and duration, not its arguments or response.
 
 A changed address, network policy or credential clears approval. Changed upstream tools must
 be discovered and approved again. Unavailable servers do not block built-in tools. This first
-version proxies tools only; upstream OAuth, legacy HTTP+SSE, stdio, resources and prompts are
+version proxies tools only; legacy HTTP+SSE, stdio, resources and prompts are
 not included. Discovery is limited to 128 tools per server and 16 servers per hub.
+
+### Upstream OAuth
+
+Save an HTTPS Streamable HTTP endpoint with **OAuth**, then choose **Connect OAuth**. Complete
+the upstream login and consent in the same browser as the Hub admin session. Then discover and
+approve only the tools you want. These tools are listed and callable only by Hub clients
+authorized as the administrator who configured the source. It is not a per-chat permission
+boundary: the upstream account and its granted scopes determine what it can access.
+
+This version requires RFC 9728 / RFC 8414 path-based discovery, public dynamic client
+registration, and S256 PKCE. The MCP and OAuth endpoints must share one HTTPS origin, separate
+from the Hub. The callback is `/api/mcp-proxy/oauth/callback` at the Hub's HTTPS `BASE_URL`;
+do not add the private admin path to it. Avoid logging callback query strings in the reverse proxy.
+The Hub requests the upstream's default scope; review any optional permissions at consent.
+
+The Hub encrypts tokens with `HUB_MASTER_KEY` and refreshes on use when the grant is expiring,
+or on the next request after a 401. It does not retry the original tool call. Reconnecting
+requires approving tools again. **Disconnect OAuth from Hub** clears the local grant and tool
+approvals; it does not revoke the upstream grant or log out Telegram. For that, use the
+upstream provider's session controls.
+
+For Telegram, point the proxy at the HTTPS `/mcp` URL of a separately hosted
+[tg-mcp](https://github.com/qelphybox/tg-mcp/tree/v0.3.0). Its plain HTTP development URL won't
+work with this flow. In the upstream consent screen, use the minimum permissions you need.

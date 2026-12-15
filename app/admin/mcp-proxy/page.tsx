@@ -9,16 +9,16 @@ import { proxyToolName } from '@/lib/mcp-proxy/client'
 import { listProxySources, type ProxySource } from '@/lib/mcp-proxy/store'
 import { href } from '@/lib/prefix'
 import { requireAdmin } from '@/lib/session'
-import { allowProxyToolsAction, deleteProxyAction, discoverProxyAction, saveProxyAction } from './actions'
+import { allowProxyToolsAction, connectProxyOAuthAction, deleteProxyAction, disconnectProxyOAuthAction, discoverProxyAction, saveProxyAction } from './actions'
 import { ProxyForm } from './forms'
 
 export const dynamic = 'force-dynamic'
 const PAGE = '/admin/mcp-proxy'
 
-export default async function McpProxyPage({ searchParams }: { searchParams: Promise<{ source?: string; add?: string; edit?: string }> }) {
-  await requireAdmin()
+export default async function McpProxyPage({ searchParams }: { searchParams: Promise<{ source?: string; add?: string; edit?: string; oauth?: string }> }) {
+  const { user } = await requireAdmin()
   const params = await searchParams
-  const sources = listProxySources().sort((a, b) => a.label.localeCompare(b.label))
+  const sources = listProxySources().filter((s) => !s.oauth || s.oauth.owner === user.id).sort((a, b) => a.label.localeCompare(b.label))
   const selected = sources.find((s) => s.alias === params.source) ?? sources[0]
   return (
     <>
@@ -43,7 +43,7 @@ export default async function McpProxyPage({ searchParams }: { searchParams: Pro
           ? <ServerSettings key="new" />
           : params.edit === '1'
             ? <ServerSettings key={selected.revision} source={selected} />
-            : <ServerTools key={selected.alias} source={selected} />}
+            : <ServerTools key={selected.alias} source={selected} oauthResult={params.source === selected.alias ? params.oauth : undefined} />}
       </div>
     </>
   )
@@ -60,9 +60,10 @@ function ServerSettings({ source }: { source?: ProxySource }) {
         <label className="grid gap-1.5">{t`MCP endpoint URL`}<Input name="url" type="url" required maxLength={512} placeholder="https://memory.example/mcp" defaultValue={source?.url} /></label>
         <label className="grid gap-1.5">
           {t`Upstream authentication`}
-          <select name="auth" className="h-10 rounded-md border border-input bg-background px-3" defaultValue={source?.secret ? 'bearer' : 'none'}>
+          <select name="auth" className="h-10 rounded-md border border-input bg-background px-3" defaultValue={source?.oauth ? 'oauth' : source?.secret ? 'bearer' : 'none'}>
             <option value="none">{t`No authentication`}</option>
             <option value="bearer">Bearer</option>
+            <option value="oauth">OAuth</option>
           </select>
         </label>
         <label className="grid gap-1.5">
@@ -77,23 +78,33 @@ function ServerSettings({ source }: { source?: ProxySource }) {
   )
 }
 
-function ServerTools({ source }: { source: ProxySource }) {
+function ServerTools({ source, oauthResult }: { source: ProxySource; oauthResult?: string }) {
   return (
     <Card className="gap-4 p-4 md:p-5">
       <div className="flex flex-wrap justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-all text-lg">{source.label}</h2>
           <p className="break-all font-mono text-xs text-subtle">{source.url}</p>
-          <p className="mt-1 text-xs text-subtle">{source.secret ? t`Bearer token is set` : t`No authentication`}</p>
+          <p className="mt-1 text-xs text-subtle">{source.oauth ? (source.oauth.grant ? t`OAuth connected` : t`OAuth not connected`) : source.secret ? t`Bearer token is set` : t`No authentication`}</p>
         </div>
         <Link className={buttonVariants({ size: 'sm' })} href={href(`${PAGE}?source=${source.alias}&edit=1`)}>{t`Edit MCP server`}</Link>
       </div>
-      <ProxyForm action={discoverProxyAction} submit={t`Check connection and discover tools`}>
+      {source.oauth && <div className="grid gap-3">
+        <p className="text-sm text-subtle">{t`OAuth tools are available only to MCP clients authorized by this admin account. Review the permissions on the upstream login screen.`}</p>
+        {oauthResult === 'failed' && <p role="alert" className="text-sm text-err">{t`OAuth connection did not complete. Try connecting again.`}</p>}
+        {source.enabled && <ProxyForm action={connectProxyOAuthAction} submit={source.oauth.grant ? t`Reconnect OAuth` : t`Connect OAuth`} variant="primary">
+          <input type="hidden" name="alias" value={source.alias} />
+          <input type="hidden" name="revision" value={source.revision} />
+        </ProxyForm>}
+        {(source.oauth.grant || source.oauth.pending) && <ConfirmButton action={disconnectProxyOAuthAction}
+          fields={{ alias: source.alias, revision: source.revision }} label={t`Disconnect OAuth from Hub`} confirmLabel={t`Confirm disconnection`} />}
+      </div>}
+      {(!source.oauth || source.oauth.grant) && <ProxyForm action={discoverProxyAction} submit={t`Check connection and discover tools`}>
         <input type="hidden" name="alias" value={source.alias} />
-      </ProxyForm>
+      </ProxyForm>}
       <div className="border-t border-divider pt-4">
         <h3 className="text-base">{t`MCP tools`}</h3>
-        <p className="mt-1 text-sm text-subtle">{t`New tools stay off until you approve them. Approved tools are available to connected hub clients.`}</p>
+        <p className="mt-1 text-sm text-subtle">{source.oauth ? t`New tools stay off until you approve them.` : t`New tools stay off until you approve them. Approved tools are available to connected hub clients.`}</p>
       </div>
       {!!source.tools.length && <ProxyForm key={source.revision} action={allowProxyToolsAction} submit={t`Save tool selection`} variant="primary">
         <input type="hidden" name="alias" value={source.alias} />
