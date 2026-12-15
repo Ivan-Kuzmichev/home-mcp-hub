@@ -107,7 +107,7 @@ export default async function AccessPage() {
               const selection = clientToolSelection(c.clientId)
               const allowed = selection === null ? null : tools.filter((tool) => selection.has(tool.key)).map((tool) => tool.key)
               return (
-                <div key={c.clientId} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-divider py-3 last:border-b-0">
+                <div key={c.clientId} className={`relative isolate flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-divider px-3 py-3 last:border-b-0 ${c.disabled ? '' : 'rounded-md transition-colors hover:bg-secondary'}`}>
                   {c.disabled ? (
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="font-medium">{c.name ?? t`No name`}</span>
@@ -124,7 +124,9 @@ export default async function AccessPage() {
                     {c.activeTokens} {c.activeTokens === 1 ? trc('one', 'active') : trc('many', 'active')}
                   </span>
                   <Pill tone={allowed === null ? 'muted' : 'ok'}>{allowed === null ? labels.all : t`${allowed.length} tools allowed`}</Pill>
-                  <ConfirmButton action={revokeClientAction} fields={{ clientId: c.clientId }} label={t`Revoke`} />
+                  <div className="relative z-20">
+                    <ConfirmButton action={revokeClientAction} fields={{ clientId: c.clientId }} label={t`Revoke`} />
+                  </div>
                 </div>
               )
             })}

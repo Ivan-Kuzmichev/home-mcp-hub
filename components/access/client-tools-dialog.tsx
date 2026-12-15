@@ -18,10 +18,11 @@ export function ClientToolsButton(props: Props) {
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   return <>
-    <button type="button" className="group flex min-w-32 flex-1 flex-col rounded-md p-1 text-left hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setOpen(true); setSaved(false) }} aria-label={`${props.labels.configure}: ${props.name} (${props.shortId})`}>
-      <span className="max-w-full break-words font-medium group-hover:text-primary">{props.name}</span>
+    <button type="button" className="flex min-w-32 flex-1 cursor-pointer flex-col text-left focus-visible:outline-none after:absolute after:inset-0 after:z-10 after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+      aria-haspopup="dialog" aria-label={`${props.labels.configure}: ${props.name} (${props.shortId})`}
+      onClick={() => { setOpen(true); setSaved(false) }}>
+      <span className="max-w-full break-words font-medium">{props.name}</span>
       <span className="font-mono text-xs text-subtle">{props.details}</span>
-      <span className="mt-1 text-xs text-primary">{props.labels.configure}</span>
     </button>
     {saved && <span role="status" className="text-xs text-subtle">{props.labels.saved}</span>}
     {open && <ClientToolsDialog {...props} onClose={(ok) => { setOpen(false); setSaved(ok) }} />}
@@ -49,6 +50,8 @@ function ClientToolsDialog({ clientId, shortId, name, tools, allowed, labels, on
   return <dialog
     ref={dialog}
     aria-labelledby={titleId}
+    closedby="closerequest"
+    onPointerDown={(event) => { if (event.target === event.currentTarget) event.preventDefault() }}
     className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl rounded-xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/70"
     onCancel={(event) => { if (pending) event.preventDefault() }}
     onClose={(event) => onClose(event.currentTarget.returnValue === 'saved')}
