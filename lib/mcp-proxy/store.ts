@@ -8,9 +8,11 @@ export const MAX_SOURCES = 16
 export const MAX_TOOLS = 128
 export const ALIAS = /^[a-z][a-z0-9_]{0,23}$/
 export const TOKEN = /^[A-Za-z0-9._~+/-]+=*$/
+export const MAX_TOOL_DESCRIPTION = 6000
+
 export const toolSchema = z.object({
   name: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/),
-  description: z.string().max(2000).optional(),
+  description: z.string().max(MAX_TOOL_DESCRIPTION).optional(),
   inputSchema: z.object({ type: z.literal('object') }).passthrough(),
   annotations: z.object({
     readOnlyHint: z.boolean().optional(),

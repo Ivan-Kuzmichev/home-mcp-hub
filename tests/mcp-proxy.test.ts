@@ -22,7 +22,7 @@ const settings = { alias: 'memory', label: 'Memory', url: 'https://memory.exampl
 const read = { name: 'search', description: 'Search', inputSchema: { type: 'object' as const, properties: { query: { type: 'string' } }, required: ['query'] }, annotations: { readOnlyHint: true } }
 const remove = { name: 'delete', inputSchema: { type: 'object' as const }, annotations: { destructiveHint: true } }
 
-function mockMcp({ changed = false, reject = false } = {}) {
+function mockMcp({ changed = false, reject = false, tools }: { changed?: boolean; reject?: boolean; tools?: typeof read[] } = {}) {
   const calls: { method: string; args?: unknown; auth: string | null }[] = []
   upstream.fetch.mockImplementation(async (_url: URL, init?: RequestInit) => {
     const auth = new Headers(init?.headers).get('authorization')
@@ -34,7 +34,7 @@ function mockMcp({ changed = false, reject = false } = {}) {
     const result = msg.method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'test-mcp', version: '1' } }
       : msg.method === 'tools/list'
-        ? msg.params?.cursor ? { tools: [remove] } : { tools: [changed ? { ...read, description: 'Changed' } : read], nextCursor: 'second' }
+        ? msg.params?.cursor ? { tools: [remove] } : { tools: tools ?? [changed ? { ...read, description: 'Changed' } : read], nextCursor: 'second' }
         : { content: [{ type: 'text', text: `test result with ${token}` }], structuredContent: { token }, _meta: { private: token } }
     return Response.json({ jsonrpc: '2.0', id: msg.id, result })
   })
@@ -93,6 +93,31 @@ describe('MCP Proxy', () => {
     expect(journal).toMatchObject({ argsRedacted: '—', resultSummary: null, error: null })
     expect(store.saveProxySettings({ ...settings, enabled: false }, true, 'bearer', '')).toBe(true)
     expect((await list()).tools.map((tool) => tool.name)).not.toContain('memory__search')
+  })
+
+  it('publishes and calls tools with Telegram-sized descriptions without leaking clipped credentials', async () => {
+    const description = 'Read chat history. '.repeat(225)
+    const calls = mockMcp({ tools: [
+      { ...read, name: 'get_messages', description },
+      { ...read, name: 'search_messages', description: 's'.repeat(7000) },
+      { ...read, name: 'leak', description: 'x'.repeat(7000) + token },
+    ] })
+    const config = { ...settings, alias: 'tg', label: 'Telegram' }
+    expect(store.saveProxySettings(config, false, 'bearer', token)).toBe(true)
+    const source = store.proxySource('tg')!
+    const tools = await discoverProxyTools(source)
+    expect(tools.map((tool) => tool.name)).toEqual(['get_messages', 'search_messages', 'delete'])
+    expect(tools[0]?.description).toBe(description)
+    expect(tools[1]?.description).toBe('s'.repeat(5999) + '…')
+    expect(store.saveProxyDiscovery(source.alias, source.revision, tools)).toBe(true)
+    const discovered = store.proxySource('tg')!
+    expect(store.saveAllowedProxyTools('tg', discovered.revision, ['get_messages', 'search_messages'])).toBe(true)
+
+    const result = await rpc<{ tools: { name: string }[] }>('tools/list')
+    expect(result.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['tg__get_messages', 'tg__search_messages']))
+    const reply = await rpc('tools/call', { name: 'tg__get_messages', arguments: { query: 'example' } })
+    expect(reply).toMatchObject({ content: [{ type: 'text', text: 'test result with [redacted]' }] })
+    expect(calls.filter((call) => call.method === 'tools/call')).toMatchObject([{ args: { name: 'get_messages', arguments: { query: 'example' } } }])
   })
 
   it('fails closed on upstream changes and isolates an unauthorized upstream', async () => {
