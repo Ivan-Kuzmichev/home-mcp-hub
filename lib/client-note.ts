@@ -1,0 +1,1 @@
+export const CLIENT_NOTE_MAX_LENGTH = 1000

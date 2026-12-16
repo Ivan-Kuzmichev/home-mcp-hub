@@ -11,6 +11,12 @@ export const oauthClientToolPolicy = sqliteTable('oauth_client_tool_policy', {
   allowed: text('allowed').notNull(),
 })
 
+/** Admin-only text, kept out of the OAuth provider schema and MCP instructions. */
+export const oauthClientNote = sqliteTable('oauth_client_note', {
+  clientId: text('client_id').primaryKey().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+  note: text('note').notNull(),
+})
+
 /** Key/value settings: mcp_path_secret, base_url, allow_dcr, allowed_cidrs, ... */
 export const setting = sqliteTable('setting', {
   key: text('key').primaryKey(),

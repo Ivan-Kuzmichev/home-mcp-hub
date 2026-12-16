@@ -13,6 +13,16 @@ vi.mock('@better-auth/mcp', () => ({
     (req: Request) => handler(req, claimsByFixture[req.headers.get('x-fixture-token') as keyof typeof claimsByFixture] ?? {}),
 }))
 
+const { requireAdmin, revalidatePath } = vi.hoisted(() => ({
+  requireAdmin: vi.fn(async () => ({ user: { id: 'owner' } })),
+  revalidatePath: vi.fn(),
+}))
+vi.mock('@/lib/session', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/session')>(),
+  requireAdmin,
+}))
+vi.mock('next/cache', () => ({ revalidatePath }))
+
 const cleanup = await setupTempDb()
 vi.stubEnv('BASE_URL', 'https://hub.example')
 vi.stubEnv('BETTER_AUTH_SECRET', 'synthetic-hub-test-only-secret-012345')
@@ -25,7 +35,9 @@ const { clientToolSelection, saveClientToolSelection } = await import('@/lib/mcp
 const { listClientToolOptions } = await import('@/lib/mcp/server')
 const { saveConfig } = await import('@/lib/connectors/store')
 const { getConnector } = await import('@/lib/connectors/registry')
-const { revokeClient } = await import('@/lib/access')
+const { listClients, revokeClient } = await import('@/lib/access')
+const { saveClientToolsAction } = await import('@/app/admin/access/actions')
+const { CLIENT_NOTE_MAX_LENGTH } = await import('@/lib/client-note')
 const { setCustomInstructions } = await import('@/lib/settings')
 const { savePrefix } = await import('@/lib/prefix')
 savePrefix('FixturePrefix2026')
@@ -114,6 +126,51 @@ describe('OAuth client tool permissions', () => {
     }
   })
 
+  it('keeps the admin note per client, independent of tool mode and out of MCP', async () => {
+    const form = (clientId: string, note?: string) => {
+      const data = new FormData()
+      data.set('clientId', clientId)
+      data.set('mode', 'all')
+      if (note !== undefined) data.set('note', note)
+      return data
+    }
+    const note = 'Private client fixture\nSecond line'
+    const notes = () => Object.fromEntries(listClients().map((client) => [client.clientId, client.note]))
+    requireAdmin.mockRejectedValueOnce(new Error('Admin required'))
+    await expect(saveClientToolsAction({}, form('hermes', note))).rejects.toThrow('Admin required')
+    expect(notes()).toEqual({ hermes: '', chatgpt: '' })
+
+    expect(await saveClientToolsAction({}, form('hermes', note.replace('\n', '\r\n')))).toEqual({ saved: true })
+    expect(notes()).toEqual({ hermes: note, chatgpt: '' })
+    expect(clientToolSelection('hermes')).toBeNull()
+
+    setCustomInstructions({ enabled: true, text: 'Public instructions fixture' })
+    try {
+      for (const token of ['fixture-hermes', 'fixture-chatgpt']) {
+        const init = await rpc('initialize', token, { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+        const guide = await rpc('tools/call', token, { name: 'hub_guide', arguments: {} })
+        expect(init.result).toBeDefined()
+        expect(guide.result?.isError).not.toBe(true)
+        expect(guide.result?.content).toBeDefined()
+        expect(JSON.stringify(init)).not.toContain('Private client fixture')
+        expect(JSON.stringify(guide)).not.toContain('Private client fixture')
+        expect(JSON.stringify(await rpc('tools/list', token))).not.toContain('Private client fixture')
+      }
+    } finally {
+      setCustomInstructions({ enabled: false, text: '' })
+    }
+
+    expect(saveClientToolSelection('hermes', ['prototype_list'], 'except')).toBe(true)
+    const tooLong = form('hermes', 'x'.repeat(CLIENT_NOTE_MAX_LENGTH + 1))
+    expect((await saveClientToolsAction({}, tooLong)).error).toBeTruthy()
+    expect(clientToolSelection('hermes')?.mode).toBe('except')
+    expect(notes().hermes).toBe(note)
+    expect(await saveClientToolsAction({}, form('hermes'))).toEqual({ saved: true })
+    expect(notes().hermes).toBe(note)
+    expect(await saveClientToolsAction({}, form('hermes', '   '))).toEqual({ saved: true })
+    expect(notes()).toEqual({ hermes: '', chatgpt: '' })
+  })
+
   it('keeps proxy grants through unchanged discovery, not a replaced server or modified tool', async () => {
     const s = { alias: 'demo', label: 'Fixture', enabled: true, local: false, url: 'https://mcp.example/mcp' }
     const tool = { name: 'read', inputSchema: { type: 'object' as const } }
@@ -164,12 +221,16 @@ describe('OAuth client tool permissions', () => {
     expect(allowed.result?.isError).not.toBe(true)
   })
 
-  it('deletes the policy with the OAuth client and rejects edits and calls for the revoked client', async () => {
-    expect(saveClientToolSelection('hermes', [])).toBe(true)
+  it('deletes the policy and note with the OAuth client and rejects edits and calls for the revoked client', async () => {
+    expect(saveClientToolSelection('hermes', [], 'selected', 'To be removed')).toBe(true)
+    expect(listClients().find((c) => c.clientId === 'hermes')?.note).toBe('To be removed')
     expect(clientToolSelection('hermes')).not.toBeNull()
     revokeClient('hermes')
     expect(clientToolSelection('hermes')).toBeNull()
-    expect(saveClientToolSelection('hermes', [])).toBe(false)
+    expect(saveClientToolSelection('hermes', [], 'selected', 'Cannot be restored')).toBe(false)
+    getDb().insert(oauthClient).values({ id: 'replacement', clientId: 'hermes', redirectUris: [] }).run()
+    expect(listClients().find((c) => c.clientId === 'hermes')?.note).toBe('')
+    revokeClient('hermes')
     expect((await rpc('tools/list', 'fixture-hermes')).status).toBe(401)
   })
 })
