@@ -39,7 +39,8 @@ export default async function AccessPage() {
     policyHint: t`Changes affect every token of this client. New tools are not enabled automatically.`,
     allHint: t`This also allows new tools as they become available to the client.`,
     exceptHint: t`Checked tools are blocked for every token of this client. New published tools are allowed automatically.`,
-    cancel: t`Cancel`, save: t`Save`, saved: t`Tool access saved`,
+    note: t`Note`, noteHint: t`Visible only in the admin panel. Not shared with clients.`,
+    cancel: t`Cancel`, save: t`Save`, saved: t`Client settings saved`,
   }
   const tokens = listActiveTokens()
   const connected = isMcpConnected()
@@ -118,7 +119,7 @@ export default async function AccessPage() {
                   ) : (
                     <ClientToolsButton clientId={c.clientId} shortId={shortId(c.clientId)} name={c.name ?? t`No name`}
                       details={`${shortId(c.clientId)} ${t`· since`} ${formatWhen(c.createdAt)}`}
-                      tools={tools} policy={policy} labels={labels} />
+                      tools={tools} policy={policy} note={c.note} labels={labels} />
                   )}
                   <LastCall clientId={c.clientId} />
                   <Pill tone={c.hasConsent ? 'ok' : 'muted'}>{c.hasConsent ? t`consent given` : t`no consent`}</Pill>

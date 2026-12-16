@@ -11,6 +11,7 @@ import { CLIENT_PRESETS, setAllowedClients, type ClientKind } from '@/lib/oauth-
 import { setAllowedCidrs, setDcrAllowed } from '@/lib/settings'
 import { t } from '@/lib/i18n'
 import { clientToolSelection, saveClientToolSelection } from '@/lib/mcp/client-tool-policy'
+import { CLIENT_NOTE_MAX_LENGTH } from '@/lib/client-note'
 import { listClientToolOptions } from '@/lib/mcp/server'
 
 export async function setDcrAction(formData: FormData): Promise<void> {
@@ -76,6 +77,12 @@ export async function saveClientToolsAction(_prev: ClientToolsState, formData: F
   if (typeof clientId !== 'string' || !clientId || (mode !== 'all' && mode !== 'selected' && mode !== 'except')) {
     return { error: t`Invalid client tool settings.` }
   }
+  const field = formData.get('note')
+  if (field !== null && typeof field !== 'string') return { error: t`Invalid client note.` }
+  const note = field?.replace(/\r\n?/g, '\n')
+  if (note !== undefined && note.length > CLIENT_NOTE_MAX_LENGTH) {
+    return { error: t`Client notes must be at most ${CLIENT_NOTE_MAX_LENGTH} characters.` }
+  }
   let entries: string[] | null = null
   if (mode !== 'all') {
     const valid = new Set(listClientToolOptions(admin.user.id).map((tool) => mode === 'except' ? tool.name : tool.key))
@@ -92,7 +99,10 @@ export async function saveClientToolsAction(_prev: ClientToolsState, formData: F
       }
     }
   }
-  if (!saveClientToolSelection(clientId, entries, mode === 'except' ? 'except' : 'selected')) return { error: t`This OAuth client is no longer active.` }
+  const noteToSave = note?.trim() === '' ? null : note
+  if (!saveClientToolSelection(clientId, entries, mode === 'except' ? 'except' : 'selected', noteToSave)) {
+    return { error: t`This OAuth client is no longer active.` }
+  }
   revalidatePath('/admin/access')
   return { saved: true }
 }

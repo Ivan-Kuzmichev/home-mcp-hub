@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db'
-import { oauthClient, oauthClientToolPolicy } from '../db/schema'
+import { oauthClient, oauthClientNote, oauthClientToolPolicy } from '../db/schema'
 import { mcpContext } from './context'
 
 type SelectionMode = 'selected' | 'except'
@@ -39,7 +39,7 @@ export function clientCanCallTool(key: string, name: string): boolean {
   return selectionAllows(currentToolSelection(), key, name)
 }
 
-export function saveClientToolSelection(clientId: string, entries: readonly string[] | null, mode: SelectionMode = 'selected'): boolean {
+export function saveClientToolSelection(clientId: string, entries: readonly string[] | null, mode: SelectionMode = 'selected', note?: string | null): boolean {
   const db = getDb()
   return db.transaction((tx) => {
     const client = tx.select({ disabled: oauthClient.disabled }).from(oauthClient).where(eq(oauthClient.clientId, clientId)).get()
@@ -51,6 +51,13 @@ export function saveClientToolSelection(clientId: string, entries: readonly stri
       // Keep the existing array format for allowlists. Older versions fail closed on the new form.
       const row = { clientId, allowed: JSON.stringify(mode === 'except' ? { mode, names: unique } : unique) }
       tx.insert(oauthClientToolPolicy).values(row).onConflictDoUpdate({ target: oauthClientToolPolicy.clientId, set: { allowed: row.allowed } }).run()
+    }
+    // A caller that doesn't edit the note leaves it alone, including after a mode change.
+    if (note === null) {
+      tx.delete(oauthClientNote).where(eq(oauthClientNote.clientId, clientId)).run()
+    } else if (note !== undefined) {
+      tx.insert(oauthClientNote).values({ clientId, note })
+        .onConflictDoUpdate({ target: oauthClientNote.clientId, set: { note } }).run()
     }
     return true
   })

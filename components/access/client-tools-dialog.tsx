@@ -3,14 +3,18 @@
 import { useActionState, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { saveClientToolsAction } from '@/app/admin/access/actions'
+import { Label } from '@/components/ui/label'
+import { CLIENT_NOTE_MAX_LENGTH } from '@/lib/client-note'
 import type { ClientToolOption } from '@/lib/mcp/server'
 
 type Labels = {
   configure: string; title: string; all: string; selected: string; except: string; empty: string
+  note: string; noteHint: string
   policyHint: string; allHint: string; exceptHint: string; cancel: string; save: string; saved: string
 }
 type Props = {
   clientId: string; shortId: string; name: string; details: string; tools: ClientToolOption[]
+  note: string
   policy: { mode: 'selected' | 'except'; entries: string[] } | null; labels: Labels
 }
 
@@ -29,9 +33,11 @@ export function ClientToolsButton(props: Props) {
   </>
 }
 
-function ClientToolsDialog({ clientId, shortId, name, tools, policy, labels, onClose }: Props & { onClose: (saved: boolean) => void }) {
+function ClientToolsDialog({ clientId, shortId, name, tools, policy, note, labels, onClose }: Props & { onClose: (saved: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const noteId = useId()
+  const [noteText, setNoteText] = useState(note)
   const [mode, setMode] = useState<string>(policy?.mode ?? 'all')
   const [selected, setSelected] = useState(() => new Set(policy?.mode === 'selected' ? policy.entries : []))
   const [excluded, setExcluded] = useState(() => new Set(policy?.mode === 'except' ? policy.entries : []))
@@ -65,6 +71,13 @@ function ClientToolsDialog({ clientId, shortId, name, tools, policy, labels, onC
         <div className="font-mono text-xs text-subtle">{shortId}</div>
       </header>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+        <div className="space-y-1.5">
+          <Label htmlFor={noteId}>{labels.note}</Label>
+          <textarea id={noteId} name="note" rows={3} maxLength={CLIENT_NOTE_MAX_LENGTH} disabled={pending}
+            value={noteText} onChange={(event) => setNoteText(event.target.value)} aria-describedby={`${noteId}-hint`}
+            className="block w-full resize-y rounded-md border border-border bg-panel p-2 text-sm" />
+          <p id={`${noteId}-hint`} className="text-xs text-subtle">{labels.noteHint}</p>
+        </div>
         <select name="mode" aria-label={labels.title} className="w-full rounded-md border border-border bg-panel p-2 text-sm" disabled={pending}
           value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="all">{labels.all}</option>
