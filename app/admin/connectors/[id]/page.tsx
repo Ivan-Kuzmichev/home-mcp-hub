@@ -13,7 +13,7 @@ import { connectorSummaries } from '@/lib/connectors/summary'
 import { formatAgo } from '@/lib/format'
 import { href } from '@/lib/prefix'
 import { requireAdmin } from '@/lib/session'
-import { t } from '@/lib/i18n'
+import { t, tr } from '@/lib/i18n'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,7 +37,7 @@ export default async function ConnectorPage({ params }: { params: Promise<{ id: 
         </Link>
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="truncate text-[17px]">{c.name}</h1>
-          <span className="truncate text-xs text-subtle">{c.description}</span>
+          <span className="truncate text-xs text-subtle">{tr(c.description)}</span>
         </div>
         <EnabledSwitch id={c.id} name={c.name} enabled={row?.enabled ?? false} disabled={!row} />
       </header>
@@ -50,7 +50,7 @@ export default async function ConnectorPage({ params }: { params: Promise<{ id: 
           key={row?.updatedAt.getTime() ?? 'new'}
           id={c.id}
           name={c.name}
-          description={c.description}
+          description={tr(c.description)}
           docsUrl={c.docsUrl}
           fields={describeFields(c, row)}
           tools={describeTools(c)}
