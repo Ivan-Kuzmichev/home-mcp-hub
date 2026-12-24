@@ -18,6 +18,7 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   files: { folders: 'Docs | /files/docs | edit' },
   browser: { baseUrl: 'http://camofox:9377', accessKey: 'k', apiKey: 'k', allowActions: true, vncUrl: 'http://192.168.1.5:6080' },
   mitmproxy: { baseUrl: 'http://mitmweb:8081', allowMocks: true },
+  cloudflare: { apiToken: 'test-token', zones: 'example.com | 0123456789abcdef0123456789abcdef', allowWrites: true, allowDeletes: true },
   prototypes: {},
   scripts: {},
 }

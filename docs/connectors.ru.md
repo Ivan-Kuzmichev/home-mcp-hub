@@ -15,6 +15,7 @@
 | Файлы | `files_list`, `files_read`, `files_search`, `files_write`, `files_edit`, `files_mkdir`, `files_move`, `files_copy`, `files_delete`, `files_link` | ⚠️ только автотесты |
 | Скрипты (встроенный) | `cron_create`, `cron_update`, `tool_create`, `tool_update`, `cron_enable`, `cron_run`, `cron_logs`, `cron_list`, `cron_get`, `cron_delete`, `script_secrets`, свои `my_*` | ✅ |
 | Прототипы (встроенный) | `prototype_publish`, `prototype_append`, `prototype_update`, `prototype_list`, `prototype_data`, `prototype_delete` | ✅ |
+| Cloudflare | `cloudflare_dns_zones`, `cloudflare_dns_list`, `cloudflare_dns_create`, `cloudflare_dns_edit`, `cloudflare_dns_delete` | ⚠️ только автотесты |
 | Хаб | `hub_status`, `hub_guide` (при своём initialize) | ✅ |
 
 Коннекторы включаются и настраиваются в админке → «Коннекторы». Инструменты выключенного коннектора ассистент не видит,
@@ -63,6 +64,14 @@
 
 Нужен Papra 26.5 или новее. API-ключ создаётся в аккаунте Papra с правами `documents:read`, `documents:update`, `tags:read` и `tags:create`. Для `papra_rotate` нужны ещё `documents:create` и `documents:delete`.
 Добавьте `organizations:read`, если не указываете ID организации: без него коннектор берёт единственную организацию пользователя, а если их несколько — просит выбрать.
+
+## Cloudflare DNS
+
+1. В Cloudflare [создайте API-токен](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) только для нужных зон. Для просмотра выберите **Zone → DNS → Read**, для правок — **Zone → DNS → Edit**. Права на весь аккаунт и глобальный API-ключ не нужны.
+2. В **Коннекторы → Cloudflare** введите токен и существующие зоны, по одной строке `example.com | ID зоны`. ID виден на странице домена **Overview** в Cloudflare. Токен хранится в зашифрованном виде и не передаётся MCP-клиентам. **Проверить** проверяет право чтения DNS, а не записи.
+3. При необходимости включите **Разрешить изменения DNS**, отдельно можно разрешить удаление. Оба переключателя по умолчанию выключены. Например, попросите создать CNAME `app.example.com` без проксирования на адрес, который дал хостинг сайта.
+
+Коннектор показывает DNS-записи и создаёт, изменяет или удаляет отдельные записи A, AAAA, CNAME и TXT только для поддоменов. Изменения требуют `confirm: true` после согласия пользователя. Перед правкой и удалением хаб сверяет `modified_on` с последним чтением; эта проверка и запись в API Cloudflare не атомарны. Коннектор не меняет корневые и wildcard-записи, не создаёт зоны и не регистрирует домены. Действует текущая авторизация MCP хаба: включённые инструменты записи видны подключённым клиентам с доступом к хабу.
 
 ## Файлы
 
