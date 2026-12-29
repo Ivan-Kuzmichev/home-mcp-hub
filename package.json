@@ -23,8 +23,8 @@
     "screenshots": "node scripts/demo/capture.mjs --screenshots"
   },
   "dependencies": {
-    "@better-auth/mcp": "1.7.31",
-    "@better-auth/oauth-provider": "1.7.31",
+    "@better-auth/mcp": "1.7.32",
+    "@better-auth/oauth-provider": "1.7.32",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/manrope": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
@@ -32,7 +32,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@napi-rs/canvas": "^1.1.0",
     "@node-rs/argon2": "^2.2.2",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "better-sqlite3": "^13.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -62,7 +62,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "auth": "1.7.31",
+    "auth": "1.7.32",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",
     "eslint-config-next": "15.5.31",
