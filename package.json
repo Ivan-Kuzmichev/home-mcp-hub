@@ -1,6 +1,6 @@
 {
   "name": "home-mcp-hub",
-  "version": "0.19.10",
+  "version": "0.19.11",
   "private": true,
   "license": "MIT",
   "packageManager": "pnpm@10.34.5",
